@@ -321,7 +321,7 @@ const selectedImagePreview =
               fontSize: 12,
             }}
           >
-            VRinLoop v1.0
+            VRinLoop v3.0
           </p>
         </div>
       </form>

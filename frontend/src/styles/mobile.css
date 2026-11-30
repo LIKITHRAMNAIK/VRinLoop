@@ -1424,3 +1424,93 @@ left: 12px;
     padding: 12px;
   }
 }
+
+/* ========================================
+   DESKTOP LOAN FINANCIAL SUMMARY DROPDOWN
+   ======================================== */
+
+@media screen and (min-width: 768px) {
+
+  .loan-financial-summary > .loan-financial-toggle {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    gap: 16px;
+    padding: 4px 0;
+    background: transparent;
+    border: none;
+    color: #0f172a;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+
+  .loan-financial-toggle-title {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    font-size: 24px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+  }
+
+  .loan-financial-toggle-title small {
+    font-size: 13px;
+    font-weight: 500;
+    color: #64748b;
+  }
+
+  .loan-financial-toggle-title
+  .loan-financial-toggle-warning {
+    color: #9a3412;
+    font-weight: 600;
+  }
+
+  .loan-financial-toggle .mobile-payment-toggle-right {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .loan-financial-toggle .mobile-payment-arrow {
+    color: #64748b;
+    font-size: 16px;
+  }
+
+  /* Hide duplicate desktop heading */
+
+  .loan-financial-summary > .loan-financial-heading,
+  .loan-financial-summary > .loan-financial-description {
+    display: none;
+  }
+
+  /* Collapsed state */
+
+  .loan-financial-summary.is-collapsed
+  > .loan-financial-content {
+    display: none;
+  }
+
+  /* Expanded state */
+
+  .loan-financial-summary.is-expanded
+  > .loan-financial-content {
+    display: block;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .loan-financial-summary > .loan-financial-warning {
+    margin-top: 12px;
+  }
+
+  .loan-financial-toggle:focus-visible {
+    outline: 2px solid #9575cd;
+    outline-offset: 4px;
+    border-radius: 8px;
+  }
+}
