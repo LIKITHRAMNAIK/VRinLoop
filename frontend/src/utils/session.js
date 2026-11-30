@@ -243,12 +243,19 @@ export const updateSessionUser = async (
     throw new Error("Invalid profile response");
   }
 
-  await writeSession(activeRevision, {
+  const savedRecord = await writeSession(activeRevision, {
     ...session,
     user,
   });
 
   invalidated = true;
+  loginTransitionRevision = savedRecord.revision;
+  try {
+    sessionStorage.setItem("vrinloopProfileUpdated", savedRecord.revision);
+  } catch {
+    // A blocked notification store must not prevent secure reload.
+  }
+
 };
 
 // ================= CLEAR SESSION =================
@@ -296,4 +303,15 @@ export const logout = async () => {
   }
 
   window.location.replace("/login");
+};
+
+// Read a one-time notification only in the matching fresh document.
+export const consumeProfileUpdateNotice = () => {
+  try {
+    const revision = sessionStorage.getItem("vrinloopProfileUpdated");
+    sessionStorage.removeItem("vrinloopProfileUpdated");
+    return Boolean(revision && getActiveSession() && getSessionSnapshot()?.revision === revision);
+  } catch {
+    return false;
+  }
 };

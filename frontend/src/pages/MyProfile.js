@@ -17,6 +17,7 @@ import {
   getSessionUser,
   isCurrentSession,
   updateSessionUser,
+  consumeProfileUpdateNotice,
 } from "../utils/session";
 
 import "../styles/myProfile.css";
@@ -53,6 +54,20 @@ const [sessionId] = useState(getSessionId);
   const [showOtpPopup, setShowOtpPopup] = useState(false);
 
   const [otp, setOtp] = useState("");
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
+  const [notice, setNotice] = useState(null);
+  const [otpError, setOtpError] = useState("");
+  const [resendUntil, setResendUntil] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    if (consumeProfileUpdateNotice()) setNotice({ success: true, message: "Your changes have been saved successfully." });
+  }, []);
+  useEffect(() => {
+    const tick = () => setSeconds(Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendUntil]);
 
   const [loading, setLoading] = useState(false);
 
@@ -134,20 +149,30 @@ const selectedImagePreview =
 
       if (!isCurrentSession(sessionToken, sessionId)) return;
 
+      setConfirmUpdate(false);
       setShowOtpPopup(true);
-
-      alert("OTP sent to your email");
+      setOtp("");
+      setOtpError("");
+      setSeconds(60);
+      setResendUntil(Date.now() + 60000);
     } catch (error) {
       if (!isCurrentSession(sessionToken, sessionId)) return;
 
-      alert(error.response?.data?.message || "Failed to send OTP");
+      if (error.response?.status === 429) {
+        setSeconds(60);
+        setResendUntil(Date.now() + 60000);
+      }
+      const message = error.response?.data?.message || "Failed to send OTP";
+      if (showOtpPopup) setOtpError(message);
+      else { setConfirmUpdate(false); setNotice({ message }); }
     } finally {
       setLoading(false);
     }
   };
 
     const handleVerifyOtp = async () => {
-    if (loading || !isCurrentSession(sessionToken, sessionId)) return;
+    if (loading || !/^\d{6}$/.test(otp) || !isCurrentSession(sessionToken, sessionId)) return;
+    setOtpError("");
 
     try {
       setLoading(true);
@@ -189,16 +214,11 @@ const selectedImagePreview =
   sessionId
 );
 
-      alert("Profile updated successfully");
-
-      setShowOtpPopup(false);
-      setShowEditProfile(false);
-
       window.location.reload();
     } catch (error) {
       if (!isCurrentSession(sessionToken, sessionId)) return;
 
-      alert(
+      setOtpError(
   error.response?.data?.message ||
   "Unable to complete the profile update. Please refresh and check your profile before trying again."
 );
@@ -480,6 +500,8 @@ const displayLoanCount = (count) =>
     setProfileForm({ name: user?.name || "", email: user?.email || "", phone: user?.phone || "" });
     setProfileImage(null);
     setOtp("");
+    setOtpError("");
+    setConfirmUpdate(false);
     setShowEditProfile(true);
   };
   const canExport = ready && stats.financialSummaryComplete;
@@ -490,7 +512,7 @@ const displayLoanCount = (count) =>
       if (format === "pdf") exportProfilePDF(input);
       else exportProfileCSV(input);
     } catch {
-      if (isCurrentSession(sessionToken, sessionId)) alert("Unable to generate a verified financial report.");
+      if (isCurrentSession(sessionToken, sessionId)) setNotice({ message: "Unable to generate a verified financial report." });
     }
   };
   const metrics = [
@@ -549,7 +571,7 @@ const displayLoanCount = (count) =>
       </section>
       <div className="mp-account-grid mp-record-grid">
         <section className="mp-panel"><h2 className="mp-section-title">Records by Due Date</h2>
-          <div className="mp-body">{!ready ? "Unavailable" : !stats.recentActivities.length ? "No records found." : stats.recentActivities.map((item,index) => <div className="mp-record" key={item.id || index}><div><strong>{item.name}</strong><p>{item.type} · {item.status}</p></div><div><strong>{formatCurrency(item.amount)}</strong><p>Due: {new Date(item.date).toLocaleDateString("en-IN")}</p></div></div>)}</div>
+          <div className="mp-body">{!ready ? "Unavailable" : !stats.recentActivities.length ? "No records found." : stats.recentActivities.map((item,index) => <div className="mp-record" key={item.id || index}><div><strong>{item.name}</strong><p>{item.type} Â· {item.status}</p></div><div><strong>{formatCurrency(item.amount)}</strong><p>Due: {new Date(item.date).toLocaleDateString("en-IN")}</p></div></div>)}</div>
         </section>
         <section className="mp-panel"><h2 className="mp-section-title">Current Overdue Users</h2><div className="mp-body">{!ready ? "Unavailable" : !Object.keys(stats.riskyUsers).length ? "No current overdue users." : Object.entries(stats.riskyUsers).map(([name,total]) => <div className="mp-record" key={name}><strong>{name}</strong><span>{total} overdue</span></div>)}</div></section>
       </div>
@@ -558,13 +580,25 @@ const displayLoanCount = (count) =>
         <div className="mp-record"><div><strong>Financial Data</strong><p>CSV spreadsheet</p></div><button disabled={!canExport} onClick={() => downloadReport("csv")}>Download CSV</button></div>
         <p>{canExport ? "Reports include recorded transactions and loan settlement details." : "Reports are unavailable until financial records are verified."}</p>
       </div></section>
-      {showEditProfile && !showOtpPopup && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-labelledby="mp-edit-title"><h2 id="mp-edit-title">Edit Profile</h2>
+      {showEditProfile && !showOtpPopup && !confirmUpdate && !notice && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-labelledby="mp-edit-title"><h2 id="mp-edit-title">Edit Profile</h2>
         <img className="mp-avatar" src={selectedImagePreview || displayProfileImage || fallbackAvatar} alt="Profile preview" onError={(e) => { if(e.currentTarget.src !== fallbackAvatar) e.currentTarget.src = fallbackAvatar; }} />
         {[["name","Full name","text"],["email","Email","email"],["phone","Phone","tel"]].map(([key,label,type]) => <label key={key}>{label}<input type={type} disabled={loading} value={profileForm[key]} onChange={(e) => setProfileForm({...profileForm,[key]:e.target.value})} /></label>)}
         <label>Profile photo<input type="file" accept="image/jpeg,image/png,image/webp" disabled={loading} onChange={(e) => setProfileImage(e.target.files[0] || null)} /></label>
-        <div className="mp-actions"><button disabled={loading} onClick={() => setShowEditProfile(false)}>Cancel</button><button className="mp-primary" disabled={loading} onClick={handleProfileUpdate}>{loading ? "Sending..." : "Save Changes"}</button></div>
+        <div className="mp-actions"><button disabled={loading} onClick={() => setShowEditProfile(false)}>Cancel</button><button className="mp-primary" disabled={loading} onClick={() => setConfirmUpdate(true)}>Save Changes</button></div>
       </section></div>}
-      {showOtpPopup && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-labelledby="mp-otp-title"><h2 id="mp-otp-title">Verify OTP</h2><p>Enter the OTP sent to your email.</p><label>Verification code<input value={otp} inputMode="numeric" autoComplete="one-time-code" disabled={loading} onChange={(e) => setOtp(e.target.value)} /></label><div className="mp-actions"><button disabled={loading} onClick={() => {setOtp("");setShowOtpPopup(false);}}>Cancel</button><button className="mp-primary" disabled={loading} onClick={handleVerifyOtp}>{loading ? "Verifying..." : "Verify OTP"}</button></div></section></div>}
+      {confirmUpdate && !notice && <div className="mp-overlay"><section className="mp-dialog mp-verification" role="dialog" aria-modal="true" aria-labelledby="mp-confirm-title">
+        <span className="mp-status-icon" aria-hidden="true">✓</span><h2 id="mp-confirm-title">Confirm profile update</h2><p>Verify your identity using your currently registered email before saving changes.</p>
+        <button className="mp-primary" disabled={loading || seconds > 0} onClick={handleProfileUpdate}>{loading ? "Sending..." : seconds > 0 ? `Wait ${seconds}s` : "Send OTP"}</button><button disabled={loading} onClick={() => setConfirmUpdate(false)}>Cancel</button>
+      </section></div>}
+      {showOtpPopup && !notice && <div className="mp-overlay"><section className="mp-dialog mp-verification" role="dialog" aria-modal="true" aria-labelledby="mp-otp-title">
+        <span className="mp-status-icon" aria-hidden="true">✉</span><h2 id="mp-otp-title">Verify your email</h2><p>Enter the 6-digit code sent to your registered email. The code expires after 10 minutes.</p>
+        <label>Verification code<input className="mp-otp-input" value={otp} inputMode="numeric" autoComplete="one-time-code" maxLength={6} disabled={loading} onChange={(e) => {setOtp(e.target.value.replace(/[^0-9]/g, "").slice(0,6));setOtpError("");}} /></label>
+        {otpError && <p className="mp-inline-error" role="alert">{otpError}</p>}
+        <button className="mp-primary" disabled={loading || otp.length !== 6} onClick={handleVerifyOtp}>{loading ? "Please wait..." : "Verify & Update"}</button>
+        <button disabled={loading || seconds > 0} onClick={handleProfileUpdate}>{seconds > 0 ? `Resend OTP in 00:${String(seconds).padStart(2,"0")}`.replace("00:60","01:00") : "Resend OTP"}</button>
+        <button disabled={loading} onClick={() => {setOtp("");setOtpError("");setShowOtpPopup(false);}}>Cancel</button>
+      </section></div>}
+      {notice && <div className="mp-overlay"><section className="mp-dialog mp-verification" role="alertdialog" aria-modal="true" aria-labelledby="mp-notice-title"><span className={`mp-status-icon ${notice.success ? "mp-success" : "mp-error"}`} aria-hidden="true">{notice.success ? "✓" : "!"}</span><h2 id="mp-notice-title">{notice.success ? "Profile updated!" : "Unable to complete request"}</h2><p>{notice.message}</p><button className={`mp-primary ${notice.success ? "mp-success-button" : ""}`} onClick={() => setNotice(null)}>{notice.success ? "Done" : "Close"}</button></section></div>}
       {openForm && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-label="Add transaction"><button onClick={() => setOpenForm(false)}>Close</button><AddTransaction refresh={() => {if(isCurrentSession(sessionToken,sessionId)) window.location.reload();}} /></section></div>}
     </main>
   );

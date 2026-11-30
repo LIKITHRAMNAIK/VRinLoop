@@ -10,6 +10,7 @@ import AddTransaction from "../components/AddTransaction";
 import TransactionList from "../components/TransactionList";
 import { formatCurrency } from "../utils/format";
 import Sidebar from "../components/Sidebar";
+import "../styles/dashboardCompact.css";
 import {
   getSessionUser,
   getToken,
@@ -37,6 +38,17 @@ const card = (bg) => ({
 
 function Dashboard() {
   const [data, setData] = useState(null);
+  const [overdueTarget, setOverdueTarget] = useState(null);
+  const [overdueState, setOverdueState] = useState("loading");
+  const [wideDashboard, setWideDashboard] = useState(() => window.matchMedia('(min-width: 1100px)').matches);
+  const showOverdueColumn = wideDashboard && (overdueState === "present" || overdueState === "error");
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1100px)');
+    const sync = () => setWideDashboard(media.matches);
+    media.addEventListener('change', sync);
+    sync();
+    return () => media.removeEventListener('change', sync);
+  }, []);
   const [calendarTxs, setCalendarTxs] = useState([]);
   const [user] = useState(getSessionUser);
 
@@ -262,6 +274,7 @@ const profitLoss = data.net;
         onOpenExport={() => setShowExportPopup(true)}
       />
 
+      <section className={`dashboard-compact-top ${showOverdueColumn ? "dashboard-has-overdue" : ""}`}>
       {/* HEADER CONTAINER */}
 <div
   className="dashboard-header"
@@ -280,7 +293,7 @@ const profitLoss = data.net;
         }}
       >
         {/* Title Section */}
-        <div>
+        <div className="dashboard-compact-title">
           <h1
             style={{
               margin: 0,
@@ -659,50 +672,6 @@ const profitLoss = data.net;
         </div>
       </div>
 
-      {/* POPUP */}
-      {openForm && (
-        <div
-          onClick={() => setOpenForm(false)}
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-            backdropFilter: "blur(4px)",
-            background: "rgba(0,0,0,0.3)",
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 1000,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "white",
-              padding: "25px",
-              borderRadius: "12px",
-              width: "350px",
-              boxShadow: "0 5px 15px rgba(0,0,0,0.3)",
-
-              maxHeight: "90vh",
-              overflowY: "auto",
-
-              scrollbarWidth: "thin",
-            }}
-          >
-            <AddTransaction
-              refresh={() => {
-                fetchData();
-                setReload((prev) => !prev);
-                setOpenForm(false);
-              }}
-            />
-          </div>
-        </div>
-      )}
-
       {!financialSummaryComplete && (
   <div
     className="loan-financial-warning"
@@ -892,6 +861,7 @@ const profitLoss = data.net;
 >
         <h3 style={{ marginBottom: 8 }}>
   PROFIT BAR
+  <span className="dashboard-compact-percent">{incomingPercent.toFixed(0)}% / {outgoingPercent.toFixed(0)}%</span>
 </h3>
 
         <div
@@ -935,6 +905,53 @@ const profitLoss = data.net;
           </div>
         </div>
       </div>
+
+      {showOverdueColumn && <div className="dashboard-overdue-slot" ref={setOverdueTarget} />}
+      </section>
+
+      {/* POPUP */}
+      {openForm && (
+        <div
+          onClick={() => setOpenForm(false)}
+          style={{
+            position: "fixed",
+            top: 0,
+            left: 0,
+            width: "100%",
+            height: "100%",
+            backdropFilter: "blur(4px)",
+            background: "rgba(0,0,0,0.3)",
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: "white",
+              padding: "25px",
+              borderRadius: "12px",
+              width: "350px",
+              boxShadow: "0 5px 15px rgba(0,0,0,0.3)",
+
+              maxHeight: "90vh",
+              overflowY: "auto",
+
+              scrollbarWidth: "thin",
+            }}
+          >
+            <AddTransaction
+              refresh={() => {
+                fetchData();
+                setReload((prev) => !prev);
+                setOpenForm(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {showExportPopup && (
         <div
@@ -1388,6 +1405,9 @@ else {
 <TransactionList
   refresh={reload}
   onTransactionsChanged={fetchData}
+  overdueTarget={showOverdueColumn ? overdueTarget : null}
+  onOverdueStateChange={setOverdueState}
+  wideDashboard={wideDashboard}
 />
     </div>
   );

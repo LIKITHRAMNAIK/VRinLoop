@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import API from "../services/api";
+import "../styles/addTransaction.css";
 import {
   getToken,
   getSessionId,
@@ -70,6 +71,20 @@ const closeBtn = {
   borderRadius: "8px",
   cursor: "pointer",
 };
+function ChoiceButtons({ name, value, onChange, options, tone = "blue", label }) {
+  return (
+    <div className={`at-choices at-${tone}`} role="group" aria-label={label}>
+      {options.map(([option, text, icon]) => (
+        <button key={option} type="button" aria-pressed={value === option}
+          className={`at-choice at-${option}${value === option ? " at-selected" : ""}`}
+          onClick={() => onChange({ target: { name, value: option } })}>
+          <span aria-hidden="true">{icon}</span><span>{text}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function AddTransaction({ refresh }) {
   const [sessionToken] = useState(getToken);
   const [sessionId] = useState(getSessionId);
@@ -113,6 +128,14 @@ function AddTransaction({ refresh }) {
       date: "",
     },
   ]);
+
+  const completedNormal = isNormal && form.entry_mode === "completed";
+  const completedRotation = isRotation && form.rotation_entry_mode === "completed";
+  const resetHistory = () => {
+    setCompletedInstallments([{ amount: "", date: "" }]);
+    setRotationExtension(false);
+    setExtensionData({ new_due_date: "", extra_interest: "", interest_paid: false });
+  };
 
   const [rotationExtension, setRotationExtension] = useState(false);
 
@@ -161,10 +184,26 @@ function AddTransaction({ refresh }) {
       value = value.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
     }
 
-    setForm((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+    if (submittingRef.current || successModal) return;
+    if (name === "transaction_type") {
+      if (value === form.transaction_type) return;
+      resetHistory();
+      setForm(prev => ({ ...prev, transaction_type: value,
+        type: value === "loan" ? "outgoing" : prev.transaction_type === "loan" ? "incoming" : prev.type,
+        entry_mode: "new", rotation_entry_mode: "new", loan_mode: "new",
+        base_interest: "", loan_duration: "", emi_amount: "", already_paid_months: 0,
+        last_paid_date: "", start_date: "", due_date: "", paid_date: "" }));
+      return;
+    }
+    if (name === "entry_mode" || name === "rotation_entry_mode") {
+      if (value !== form[name]) resetHistory();
+    }
+    if (name === "loan_mode" && value !== form.loan_mode) {
+      setForm(prev => ({ ...prev, loan_mode: value, already_paid_months: 0,
+        last_paid_date: "", start_date: "", due_date: "" }));
+      return;
+    }
+    setForm((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleSubmit = async (e) => {
@@ -180,8 +219,17 @@ function AddTransaction({ refresh }) {
   submittingRef.current = true;
 
   try {
+      const history = completedNormal || completedRotation ? completedInstallments : [];
+      if ((completedNormal || completedRotation) && (!history.length || history.some(inst => !inst || !Number.isFinite(Number(inst.amount)) || Number(inst.amount) <= 0 || !inst.date))) {
+        alert("Enter a positive amount and date for each completed payment.");
+        return;
+      }
+      if (completedRotation && history.length !== 1) {
+        alert("Enter one final rotation payment.");
+        return;
+      }
       await API.post("/add", {
-        extensions: rotationExtension
+        extensions: completedRotation && rotationExtension
           ? [
               {
                 old_due_date: form.due_date,
@@ -198,37 +246,29 @@ function AddTransaction({ refresh }) {
         type: form.type,
         transaction_type: form.transaction_type,
         principal_amount: Number(form.principal_amount),
-        base_interest: Number(form.base_interest),
+        base_interest: isNormal ? 0 : Number(form.base_interest),
         start_date: form.start_date,
         due_date: form.due_date,
         notes: form.notes,
-        loan_duration: Number(form.loan_duration),
-        emi_amount: Number(form.emi_amount),
+        loan_duration: isLoan ? Number(form.loan_duration) : 0,
+        emi_amount: isLoan ? Number(form.emi_amount) : 0,
         interest_type: form.interest_type,
 
-        entry_mode: form.entry_mode,
-        rotation_entry_mode: form.rotation_entry_mode,
+        entry_mode: isNormal ? form.entry_mode : "new",
+        rotation_entry_mode: isRotation ? form.rotation_entry_mode : "new",
 
-        paid_date:
-          form.transaction_type === "rotation"
-            ? completedInstallments[0]?.date
-            : completedInstallments.length > 0
-              ? completedInstallments[completedInstallments.length - 1].date
-              : "",
+        paid_date: history.length ? history[history.length - 1].date : "",
+        loan_mode: isLoan ? form.loan_mode : "new",
+        already_paid_months: isLoan && form.loan_mode === "existing" ? Number(form.already_paid_months) : 0,
+        last_paid_date: isLoan && form.loan_mode === "existing" ? form.last_paid_date : "",
 
-        loan_mode: form.loan_mode,
-
-        already_paid_months: Number(form.already_paid_months),
-
-        last_paid_date: form.last_paid_date,
-
-        installments: completedInstallments.map((inst) => ({
+        installments: history.map((inst) => ({
           amount: Number(inst.amount),
 
           date: inst.date,
         })),
 
-        paid_amount: completedInstallments.reduce(
+        paid_amount: history.reduce(
           (sum, inst) => sum + Number(inst.amount),
 
           0,
@@ -273,7 +313,7 @@ function AddTransaction({ refresh }) {
         last_paid_date: "",
       });
 
-      setSuccessModal(true);
+      setRotationExtension(false);
 
       setExtensionData({
         new_due_date: "",
@@ -303,9 +343,11 @@ function AddTransaction({ refresh }) {
   useEffect(() => {
     if (
       isLoan &&
-      form.principal_amount &&
-      form.base_interest &&
-      form.loan_duration
+      form.principal_amount !== "" &&
+      form.base_interest !== "" &&
+      Number.isFinite(Number(form.principal_amount)) && Number(form.principal_amount) > 0 &&
+      Number.isFinite(Number(form.base_interest)) && Number(form.base_interest) >= 0 &&
+      Number.isInteger(Number(form.loan_duration)) && Number(form.loan_duration) > 0
     ) {
       const total = Number(form.principal_amount) + Number(form.base_interest);
 
@@ -344,6 +386,8 @@ if (
 
   due_date: nextDueDate ?? prev.due_date,
 }));
+    } else if (isLoan) {
+      setForm(prev => ({ ...prev, emi_amount: "" }));
     }
   }, [
     form.principal_amount,
@@ -361,6 +405,7 @@ if (
 
   return (
     <form
+      className="at-form"
       onSubmit={handleSubmit}
       style={{
         display: "flex",
@@ -368,29 +413,14 @@ if (
         gap: "12px",
       }}
     >
-      <h2 style={{ textAlign: "center" }}>Add Transaction</h2>
+      <h2 className="at-title">Add Transaction</h2>
 
       <div>
         <label>Transaction Type</label>
         <br />
-        <select
-          name="transaction_type"
-          value={form.transaction_type}
-          onChange={(e) => {
-            const value = e.target.value;
-
-            setForm({
-              ...form,
-              transaction_type: value,
-              type: value === "loan" ? "outgoing" : form.type,
-            });
-          }}
-          style={inputStyle}
-        >
-          <option value="rotation">Rotation</option>
-          <option value="normal">Normal</option>
-          <option value="loan">Loan</option>
-        </select>
+        <ChoiceButtons name="transaction_type" label="Transaction Type" tone="blue"
+          value={form.transaction_type} onChange={handleChange}
+          options={[["normal", "Normal", "▤"], ["rotation", "Rotation", "↻"], ["loan", "Loan", "▣"]]} />
       </div>
       {/* ENTRY MODE ONLY FOR NORMAL */}
 
@@ -399,16 +429,9 @@ if (
           <label>Entry Mode</label>
           <br />
 
-          <select
-            name="entry_mode"
-            value={form.entry_mode}
-            onChange={handleChange}
-            style={inputStyle}
-          >
-            <option value="new">New Payment</option>
-
-            <option value="completed">Completed Payment</option>
-          </select>
+          <ChoiceButtons name="entry_mode" label="Entry Mode" tone="purple"
+          value={form.entry_mode} onChange={handleChange}
+          options={[["new", "New Payment", "+"], ["completed", "Completed Payment", "✓"]]} />
         </div>
       )}
 
@@ -419,16 +442,9 @@ if (
           <label>Rotation Mode</label>
           <br />
 
-          <select
-            name="rotation_entry_mode"
-            value={form.rotation_entry_mode || "new"}
-            onChange={handleChange}
-            style={inputStyle}
-          >
-            <option value="new">New Rotation</option>
-
-            <option value="completed">Completed Rotation</option>
-          </select>
+          <ChoiceButtons name="rotation_entry_mode" label="Rotation Mode" tone="purple"
+          value={form.rotation_entry_mode || "new"} onChange={handleChange}
+          options={[["new", "New Rotation", "+"], ["completed", "Completed Rotation", "✓"]]} />
         </div>
       )}
 
@@ -458,15 +474,9 @@ if (
         <>
           <label>Type</label>
 
-          <select
-            name="type"
-            value={form.type}
-            onChange={handleChange}
-            style={inputStyle}
-          >
-            <option value="incoming">Incoming</option>
-            <option value="outgoing">Outgoing</option>
-          </select>
+          <ChoiceButtons name="type" label="Type" tone="direction"
+          value={form.type} onChange={handleChange}
+          options={[["incoming", "Incoming", "↙"], ["outgoing", "Outgoing", "↗"]]} />
         </>
       )}
 
@@ -536,25 +546,9 @@ if (
             >
               💳 Loan Details
             </h3>
-            <select
-              name="loan_mode"
-              value={form.loan_mode}
-              onChange={handleChange}
-              style={{
-                width: "100%",
-                padding: "14px 16px",
-                borderRadius: 12,
-                border: "1px solid #cdb7ff",
-                background: "#ffffff",
-                fontSize: 15,
-                outline: "none",
-                boxSizing: "border-box",
-              }}
-            >
-              <option value="new">New Loan</option>
-
-              <option value="existing">Existing Loan</option>
-            </select>
+            <ChoiceButtons name="loan_mode" label="Loan Mode" tone="purple"
+          value={form.loan_mode} onChange={handleChange}
+          options={[["new", "New Loan", "+"], ["existing", "Existing Loan", "↻"]]} />
             {/* LOAN AMOUNT */}
             <input
               type="number"
@@ -734,7 +728,7 @@ if (
           style={{ ...inputStyle, flex: 1 }}
         />
       </div>
-      {form.rotation_entry_mode === "completed" && (
+      {completedRotation && (
         <div
           style={{
             marginTop: 18,
@@ -841,8 +835,7 @@ if (
         </div>
       )}
 
-      {(form.entry_mode === "completed" ||
-        form.rotation_entry_mode === "completed") && (
+      {(completedNormal || completedRotation) && (
         <div
           style={{
             marginTop: 10,
@@ -911,22 +904,19 @@ if (
                   Number(form.principal_amount || 0) +
                   (rotationExtension
                     ? extensionData.interest_paid
-                      ? // ✅ old interest replaced
+                      ? // ✓ old interest replaced
                         Number(extensionData.extra_interest || 0)
-                      : // ✅ old + new interest
+                      : // ✓ old + new interest
                         Number(form.base_interest || 0) +
                         Number(extensionData.extra_interest || 0)
-                    : // ✅ no extension
+                    : // ✓ no extension
                       Number(form.base_interest || 0))
                 ).toLocaleString()}
               </p>
             </div>
           )}
 
-          {(form.transaction_type === "rotation"
-            ? [completedInstallments[0]]
-            : completedInstallments
-          ).map((inst, index) => (
+          {completedInstallments.map((inst, index) => (
             <div
               key={index}
               style={{
@@ -952,11 +942,8 @@ if (
                 }
                 value={inst.amount}
                 onChange={(e) => {
-                  const updated = [...completedInstallments];
-
-                  updated[index].amount = e.target.value;
-
-                  setCompletedInstallments(updated);
+                  const value = e.target.value;
+                  setCompletedInstallments(prev => prev.map((row, i) => i === index ? { ...row, amount: value } : row));
                 }}
                 style={inputStyle}
               />
@@ -967,11 +954,8 @@ if (
                 type="date"
                 value={inst.date}
                 onChange={(e) => {
-                  const updated = [...completedInstallments];
-
-                  updated[index].date = e.target.value;
-
-                  setCompletedInstallments(updated);
+                  const value = e.target.value;
+                  setCompletedInstallments(prev => prev.map((row, i) => i === index ? { ...row, date: value } : row));
                 }}
                 style={inputStyle}
               />
@@ -982,11 +966,7 @@ if (
                 <button
                   type="button"
                   onClick={() => {
-                    const updated = completedInstallments.filter(
-                      (_, i) => i !== index,
-                    );
-
-                    setCompletedInstallments(updated);
+                    setCompletedInstallments(prev => prev.filter((_, i) => i !== index));
                   }}
                   style={{
                     background: "#ef4444",
@@ -998,11 +978,16 @@ if (
                     fontWeight: "bold",
                   }}
                 >
-                  ✕
+                  ×
                 </button>
               )}
             </div>
           ))}
+          {completedNormal && (
+            <button type="button" style={addBtn} onClick={() => setCompletedInstallments(prev => [...prev, { amount: "", date: "" }])}>
+              + Add Installment
+            </button>
+          )}
         </div>
       )}
 
@@ -1028,8 +1013,8 @@ if (
           marginTop: "10px",
         }}
       >
-        <button type="submit" style={addBtn}>
-          Add
+        <button className="at-submit" type="submit" style={addBtn}>
+          Add Transaction
         </button>
 
         <button
@@ -1041,7 +1026,8 @@ if (
 
     refresh();
   }}
-  style={closeBtn}
+  className="at-close"
+   style={closeBtn}
 >
           Close
         </button>
@@ -1076,7 +1062,7 @@ if (
                 fontSize: 60,
               }}
             >
-              ✅
+              ✓
             </div>
 
             <h2>Transaction Added</h2>
@@ -1084,6 +1070,7 @@ if (
             <p>Transaction saved successfully.</p>
 
             <button
+              type="button"
               onClick={() => {
                 if (!isCurrentSession(sessionToken, sessionId)) {
   return;

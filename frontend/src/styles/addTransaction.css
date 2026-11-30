@@ -1,0 +1,94 @@
+/* Scoped Add Transaction form */
+.at-form { color:#243247; min-width:0; gap:14px !important; }
+.at-form .at-title { margin:4px 0 10px; text-align:center; font-size:24px; color:#172b40; }
+.at-form label { font-weight:600; font-size:14px; }
+.at-form .at-choices { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:8px; margin-top:7px; }
+.at-form .at-choice { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-width:0; min-height:52px; padding:8px 5px; border:1px solid #cbdff9; border-radius:10px; background:#eff6ff; color:#1d4ed8; line-height:1.3; font-family:inherit; font-size:13px; font-weight:600; cursor:pointer; overflow-wrap:anywhere; }
+.at-form .at-choice > span:first-child { font-size:19px; line-height:1; }
+.at-form .at-choice.at-selected { background:#2563eb; color:white; border-color:#1d4ed8; }
+.at-form .at-purple .at-choice { background:#f5f0ff; color:#6d28d9; border-color:#ddd0ff; }
+.at-form .at-purple .at-selected { background:#7c3aed; color:white; border-color:#6d28d9; }
+.at-form .at-direction .at-choice { flex-direction:row; }
+.at-form .at-incoming { background:#edf8ee; color:#166534; border-color:#bbdfc5; }
+.at-form .at-outgoing { background:#fef0f0; color:#b91c1c; border-color:#f5c5c5; }
+.at-form .at-incoming.at-selected { background:#15803d; color:white; border-color:#166534; }
+.at-form .at-outgoing.at-selected { background:#dc2626; color:white; border-color:#b91c1c; }
+.at-form input:not([type=checkbox]) { box-sizing:border-box; min-width:0; max-width:100%; min-height:42px; padding:10px 12px !important; border-radius:10px !important; border:1px solid #cbd5e1 !important; font-family:inherit; }
+.at-form input[readonly] { background:#f1f5f9 !important; }
+.at-form button:focus-visible,.at-form input:focus-visible { outline:2px solid #2563eb !important; outline-offset:2px; }
+.at-form .at-submit,.at-form .at-close { min-height:44px; font-weight:600; border-radius:10px !important; }
+.at-form .at-submit { flex:2; background:#15803d !important; }
+.at-form .at-close { flex:1; background:#e2e8f0 !important; color:#334155 !important; }
+@media(max-width:767px) { .at-form input:not([type=checkbox]) { font-size:16px !important; } .at-form .at-choice { min-height:48px; font-size:12px; } .at-form .at-title { font-size:22px; } }
+
+/* Compact Add Transaction popup — mobile only */
+@media screen and (max-width: 767px) {
+
+  /* Popup container */
+  div:has(> form.at-form) {
+    width: 92vw !important;
+    max-width: 380px !important;
+    max-height: 85vh !important;
+    max-height: 85dvh !important;
+    padding: 16px !important;
+    border-radius: 16px !important;
+    box-sizing: border-box !important;
+    overflow-y: auto !important;
+    overscroll-behavior: contain;
+  }
+
+  /* Keep calculator behind the popup */
+  div:has(> div > form.at-form) {
+    z-index: 10000 !important;
+  }
+
+  /* Form spacing */
+  .at-form {
+    gap: 9px !important;
+  }
+
+  /* Heading */
+  .at-form .at-title {
+    font-size: 20px !important;
+    margin: 2px 0 8px !important;
+  }
+
+  /* Field labels */
+  .at-form label {
+    font-size: 13px !important;
+  }
+
+  /* Selection groups */
+  .at-form .at-choices {
+    gap: 6px !important;
+    margin-top: 5px !important;
+  }
+
+  /* Selection buttons */
+  .at-form .at-choice {
+    min-height: 44px !important;
+    padding: 6px 4px !important;
+    font-size: 12px !important;
+    gap: 3px !important;
+    border-radius: 8px !important;
+  }
+
+  .at-form .at-choice > span:first-child {
+    font-size: 15px !important;
+  }
+
+  /* Input fields */
+  .at-form input:not([type=checkbox]) {
+    min-height: 40px !important;
+    padding: 8px 10px !important;
+    font-size: 16px !important;
+    border-radius: 8px !important;
+  }
+
+  /* Add and Close buttons */
+  .at-form .at-submit,
+  .at-form .at-close {
+    min-height: 44px !important;
+    font-size: 13px !important;
+  }
+}

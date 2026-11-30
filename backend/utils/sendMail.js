@@ -4,11 +4,36 @@ const path = require("path");
 
 const sendMail = async (to, subject, html, file = null) => {
   try {
-    // Prevent real email delivery during isolated testing
-    if (process.env.NODE_ENV === "test") {
-      console.log("[TEST MODE] Email delivery skipped.");
-      return true;
-    }
+    // Controlled email delivery during isolated testing
+if (process.env.NODE_ENV === "test") {
+  const emailEnabled =
+    process.env.ENABLE_TEST_EMAIL === "true";
+
+  const allowedRecipient =
+    (process.env.TEST_EMAIL_RECIPIENT || "")
+      .trim()
+      .toLowerCase();
+
+  const recipient =
+    typeof to === "string"
+      ? to.trim().toLowerCase()
+      : "";
+
+  if (!emailEnabled) {
+    console.log("[TEST MODE] Email delivery skipped.");
+    return true;
+  }
+
+  if (!allowedRecipient || recipient !== allowedRecipient) {
+    throw new Error("Test email recipient is not authorized.");
+  }
+
+  if (file) {
+    throw new Error("Test email attachments are disabled.");
+  }
+
+  console.log("[TEST MODE] Approved test email delivery enabled.");
+}
 
     const apiKey = process.env.BREVO_API_KEY;
     const senderEmail = process.env.BREVO_SENDER_EMAIL;

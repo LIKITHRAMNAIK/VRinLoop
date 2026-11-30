@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useCallback } from "react";
 import API from "../services/api";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import LoanSettlementSuccess from "./LoanSettlementSuccess";
 import {
@@ -46,13 +47,14 @@ const miniStatValue = {
   fontWeight: "bold",
   color: "#0f172a",
 };
-function TransactionList({ refresh, onTransactionsChanged }) {
+function TransactionList({ refresh, onTransactionsChanged, overdueTarget, onOverdueStateChange, wideDashboard }) {
   const navigate = useNavigate();
 
   const [sessionToken] = useState(getToken);
   const [sessionId] = useState(getSessionId);
   const [search, setSearch] = useState("");
   const [data, setData] = useState([]);
+  const [transactionLoadState, setTransactionLoadState] = useState("loading");
   const requestRef = useRef(null);
 const mountedRef = useRef(false);
   const [selectedName, setSelectedName] = useState("all");
@@ -148,6 +150,12 @@ const handleLoanPaymentSuccess = (loan) => {
     due.setHours(0, 0, 0, 0);
     return due < today && tx.status !== "paid";
   });
+  useEffect(() => {
+    if (!isCurrentSession(sessionToken, sessionId)) return;
+    onOverdueStateChange?.(transactionLoadState === "ready"
+      ? (dueTransactions.length ? "present" : "empty")
+      : transactionLoadState);
+  }, [transactionLoadState, dueTransactions.length, onOverdueStateChange, sessionToken, sessionId]);
   const upcomingTransactions = data
     .filter((tx) => {
       // ================= LOAN EMI =================
@@ -291,6 +299,7 @@ if (tx.transaction_type === "loan") {
 
   const controller = new AbortController();
   requestRef.current = controller;
+  setTransactionLoadState("loading");
 
   try {
     const res = await API.get("/", {
@@ -311,6 +320,7 @@ if (tx.transaction_type === "loan") {
     }
 
     setData(res.data);
+    setTransactionLoadState("ready");
   } catch {
     if (
       controller.signal.aborted ||
@@ -321,6 +331,7 @@ if (tx.transaction_type === "loan") {
       return;
     }
 
+    setTransactionLoadState("error");
     console.error("Unable to load transactions.");
   }
 }, [sessionToken, sessionId]);
@@ -3005,8 +3016,9 @@ disabled={
 )}
 
       {/* 🔴 AUTO DUE SECTION */}
-{dueTransactions.length > 0 && (
-  <div
+{(() => {
+  const overdueSection = (dueTransactions.length > 0 || overdueTarget) ? (
+<div
     className="overdue-section"
     style={{
       background: "white",
@@ -3070,10 +3082,18 @@ disabled={
     gap: 16,
   }}
 >
-  {dueTransactions.map(renderDueCard)}
+  {overdueTarget && transactionLoadState !== "ready" && (
+    <p role="status">{transactionLoadState === "error" ? "Unable to verify overdue payments. Refresh to retry." : "Checking overdue payments..."}</p>
+  )}
+  {dueTransactions.length ? dueTransactions.map(renderDueCard) : transactionLoadState === "ready" ? <p className="dashboard-no-overdue">No overdue payments</p> : null}
 </div>
   </div>
-)}
+  ) : null;
+  if (wideDashboard) {
+    return overdueTarget ? createPortal(overdueSection, overdueTarget) : null;
+  }
+  return overdueSection;
+})()}
 
       {/* 🔥 BADGES */}
       {/* ================= PRO FILTER TOOLBAR ================= */}
@@ -3388,61 +3408,67 @@ disabled={
       {/* FILTER + SORT */}
 
       {/* 💰 TOTAL DUE */}
-      <div
+{(transactionLoadState !== "ready" || totalDueAmount !== 0) && (
+  <div
+    style={{
+      marginTop: 20,
+      marginBottom: 35,
+
+      background: "linear-gradient(135deg,#fef3c7,#fde68a)",
+
+      borderRadius: 24,
+
+      padding: "22px 28px",
+
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+
+      boxShadow: "0 10px 25px rgba(0,0,0,0.08)",
+    }}
+  >
+    <div>
+      <p
         style={{
-          marginTop: 20,
-          marginBottom: 35,
-
-          background: "linear-gradient(135deg,#fef3c7,#fde68a)",
-
-          borderRadius: 24,
-
-          padding: "22px 28px",
-
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-
-          boxShadow: "0 10px 25px rgba(0,0,0,0.08)",
+          margin: 0,
+          color: "#92400e",
+          fontSize: 13,
+          fontWeight: "bold",
+          letterSpacing: 1,
         }}
       >
-        <div>
-          <p
-            style={{
-              margin: 0,
-              color: "#92400e",
-              fontSize: 13,
-              fontWeight: "bold",
-              letterSpacing: 1,
-            }}
-          >
-            TOTAL ACTIVE DUE
-          </p>
+        TOTAL ACTIVE DUE
+      </p>
 
-          <h1
-            style={{
-              margin: "8px 0 0",
-              color: "#78350f",
-              fontSize: 38,
-              fontWeight: "800",
-            }}
-          >
-            {Number.isFinite(totalDueAmount)
-  ? formatCurrency(totalDueAmount)
-  : "Unavailable"}
-          </h1>
-        </div>
+      <h1
+        style={{
+          margin: "8px 0 0",
+          color: "#78350f",
+          fontSize: 38,
+          fontWeight: "800",
+        }}
+      >
+        {transactionLoadState === "loading"
+          ? "Loading..."
+          : transactionLoadState === "error"
+            ? "Unavailable"
+            : Number.isFinite(totalDueAmount)
+              ? formatCurrency(totalDueAmount)
+              : "Unavailable"}
+      </h1>
+    </div>
 
-        <div
-          style={{
-            fontSize: 55,
-          }}
-        >
-          💰
-        </div>
-      </div>
+    <div
+      style={{
+        fontSize: 55,
+      }}
+    >
+      💰
+    </div>
+  </div>
+)}
 
-      <div style={{ marginTop: 25 }}>
+<div style={{ marginTop: 25 }}>
         {/* NORMAL SECTION */}
 <div
   className={`payment-section mobile-payment-accordion ${

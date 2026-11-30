@@ -1,0 +1,146 @@
+/* Desktop-only compact dashboard. Mobile keeps the original layout. */
+.dashboard-compact-top { display: contents; }
+.dashboard-compact-percent { display: none; }
+@media screen and (min-width: 768px) {
+  .dashboard-container .dashboard-compact-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    grid-template-rows: auto auto auto;
+    gap: 10px 16px;
+    align-items: stretch;
+    background: linear-gradient(135deg, #0F2027, #203A43, #2C5364);
+    color: white;
+    padding: 14px 18px;
+    border-radius: 14px;
+    margin-bottom: 18px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.12);
+  }
+  .dashboard-compact-top .dashboard-header { display: contents !important; }
+  .dashboard-compact-top .dashboard-compact-title {
+    grid-column: 1 / -1; grid-row: 1;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 8px 16px; min-width: 0;
+  }
+  .dashboard-compact-title h1 { font-size: 22px !important; overflow-wrap: anywhere; min-width: 0; }
+  .dashboard-compact-title p { display: none; }
+  .dashboard-compact-title button { padding: 9px 14px !important; border-radius: 10px !important; }
+  .dashboard-compact-top .dashboard-calendar-wrapper {
+    grid-column: 1; grid-row: 2 / 4; min-width: 0; width: 100%;
+    align-items: stretch !important;
+  }
+  .dashboard-compact-top .dashboard-calendar {
+    box-sizing: border-box; width: 100% !important; min-width: 0;
+    min-height: 0 !important; border-radius: 12px !important;
+    padding: 10px !important; gap: 10px !important;
+  }
+  .dashboard-compact-top .dashboard-calendar-events { width: 30% !important; min-width: 0; overflow-wrap: anywhere; }
+  .dashboard-compact-top .dashboard-calendar-events > div:nth-child(2) { font-size: 36px !important; }
+  .dashboard-compact-top .dashboard-calendar-events > div:nth-child(3) { margin-top: 8px !important; margin-bottom: 5px !important; font-size: 13px; }
+  .dashboard-compact-top .dashboard-calendar-events > div:nth-child(4) { gap: 3px !important; }
+  .dashboard-compact-top .dashboard-calendar-events > div:nth-child(4) > div { margin-bottom: 2px !important; }
+  .dashboard-compact-top .dashboard-calendar-dates { min-width: 0; }
+  .dashboard-compact-top .dashboard-calendar-dates > div:first-child { margin-bottom: 5px !important; font-size: 13px; gap: 3px; }
+  .dashboard-compact-top .dashboard-calendar-dates > div:nth-child(2) { grid-template-columns: repeat(7,minmax(0,1fr)) !important; gap: 2px !important; }
+  .dashboard-compact-top .dashboard-calendar-dates > div:nth-child(2) > div { max-width: 100%; height: 24px !important; font-size: 11px !important; }
+  .dashboard-compact-top .dashboard-summary-grid {
+    grid-column: 2; grid-row: 2; min-width: 0;
+    grid-template-columns: repeat(2,minmax(0,1fr)) !important;
+    gap: 7px !important; margin: 0 !important;
+  }
+  .dashboard-compact-top .dashboard-summary-grid > div {
+    box-sizing: border-box; min-width: 0; min-height: 0 !important;
+    padding: 7px 10px !important; border-radius: 10px !important;
+    text-align: left !important; box-shadow: none !important;
+    transform: none !important; overflow-wrap: anywhere;
+  }
+  .dashboard-compact-top .dashboard-summary-grid h3 { font-size: 13px !important; margin: 0 0 3px !important; }
+  .dashboard-compact-top .dashboard-summary-grid p { font-size: clamp(15px,1.5vw,21px) !important; margin: 0 !important; }
+  .dashboard-compact-top .dashboard-profit-card {
+    grid-column: 1 / -1 !important; flex-direction: row !important;
+    align-items: center; justify-content: space-between !important; gap: 8px;
+  }
+  .dashboard-compact-top .dashboard-profit-card h3 { margin: 0 !important; }
+  .dashboard-compact-top .dashboard-profit-bar { grid-column: 2; grid-row: 3; min-width: 0; margin: 0 !important; }
+  .dashboard-compact-top .dashboard-profit-bar h3 { font-size: 12px; margin: 0 0 4px !important; color: white; }
+  .dashboard-compact-top .dashboard-compact-percent { display: inline; float: right; font-weight: normal; }
+  .dashboard-compact-top .dashboard-profit-bar > div { height: 8px !important; }
+  .dashboard-compact-top .dashboard-profit-bar > div > div { font-size: 0 !important; }
+  .dashboard-compact-top .loan-financial-warning { grid-column: 1 / -1; grid-row: 4; }
+}
+/* Narrow desktop/tablet: keep the calendar readable instead of clipping. */
+@media screen and (min-width: 768px) and (max-width: 1000px) {
+  .dashboard-container .dashboard-compact-top { grid-template-columns: minmax(0,1fr); grid-template-rows: auto; }
+  .dashboard-compact-top .dashboard-calendar-wrapper,
+  .dashboard-compact-top .dashboard-summary-grid,
+  .dashboard-compact-top .dashboard-profit-bar,
+  .dashboard-compact-top .loan-financial-warning { grid-column: 1; grid-row: auto; }
+}
+
+/* Wide desktop only: move the existing overdue section into the third column. */
+@media screen and (min-width: 1100px) {
+  .dashboard-container .dashboard-compact-top { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px 12px; }
+  .dashboard-container .dashboard-compact-top.dashboard-has-overdue { grid-template-columns: minmax(0,30fr) minmax(0,35fr) minmax(0,35fr); }
+  .dashboard-compact-top .dashboard-overdue-slot { grid-column: 3; grid-row: 2 / 4; min-width: 0; min-height: 0; position: relative; }
+  .dashboard-overdue-slot .overdue-section { position: absolute; inset: 0; display: flex; flex-direction: column; box-sizing: border-box; padding: 12px !important; margin: 0 !important; border-radius: 12px !important; color: #243247; overflow: hidden; }
+  .dashboard-overdue-slot .overdue-header { flex-shrink: 0; gap: 6px; margin-bottom: 8px !important; }
+  .dashboard-overdue-slot .overdue-header h2 { font-size: 17px !important; }
+  .dashboard-overdue-slot .overdue-header p { display: none; }
+  .dashboard-overdue-slot .overdue-header > div:last-child { padding: 5px 8px !important; font-size: 12px; white-space: nowrap; }
+  .dashboard-overdue-slot .overdue-card-grid { grid-template-columns: minmax(0,1fr) !important; gap: 8px !important; overflow-y: auto; overflow-x: hidden; min-height: 0; padding: 3px; }
+  .dashboard-overdue-slot .overdue-card-grid > div { min-width: 0; overflow-wrap: anywhere; }
+  .dashboard-overdue-slot .overdue-card-grid > div > div { transform: none !important; }
+  .dashboard-overdue-slot .overdue-card-grid p { margin-bottom: 3px; }
+  .dashboard-no-overdue { color: #15803d; font-size: 13px; }
+  .dashboard-compact-top.dashboard-has-overdue .dashboard-calendar { flex-direction: column !important; }
+  .dashboard-compact-top.dashboard-has-overdue .dashboard-calendar-events { width: 100% !important; }
+  .dashboard-compact-top.dashboard-has-overdue .dashboard-calendar-dates { width: 100% !important; }
+}
+
+/* Spacious desktop dashboard when no overdue payments exist */
+@media screen and (min-width: 1100px) {
+
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-calendar {
+    min-height: 300px !important;
+    padding: 14px !important;
+  }
+
+  /* Calendar month heading */
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-calendar-dates > div:first-child {
+    margin-bottom: 12px !important;
+    font-size: 15px !important;
+  }
+
+  /* Calendar date spacing */
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-calendar-dates > div:nth-child(2) {
+    row-gap: 6px !important;
+  }
+
+  /* Calendar date cells */
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-calendar-dates > div:nth-child(2) > div {
+    height: 32px !important;
+    font-size: 13px !important;
+  }
+
+  /* Financial cards */
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-summary-grid > div {
+    min-height: 85px !important;
+    padding: 12px 14px !important;
+  }
+
+  /* Profit / Loss card */
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-summary-grid > .dashboard-profit-card {
+    min-height: 52px !important;
+  }
+
+  /* Profit bar */
+  .dashboard-compact-top:not(.dashboard-has-overdue)
+  .dashboard-profit-bar {
+    align-self: end;
+  }
+}

@@ -1,0 +1,30 @@
+/* Loan Profiles only; independent of UsersPage styles. */
+.lup-page{--lup-teal:#006b75;--lup-border:#dce7eb;min-height:100vh;width:100%;min-width:0;box-sizing:border-box;padding:30px 30px 30px 95px;background:#f1f7f9;color:#123e50;font-family:Arial,sans-serif;overflow-wrap:anywhere}
+.lup-page *{box-sizing:border-box}
+.lup-page .lup-nav{margin-bottom:22px}
+.lup-page .lup-nav button,.lup-page .lup-view{border:1px solid var(--lup-teal);background:var(--lup-teal);color:white;border-radius:8px;padding:11px 16px;font:600 14px Arial,sans-serif;cursor:pointer;min-height:44px}
+.lup-page button:focus-visible{outline:3px solid #0891b2;outline-offset:3px}
+.lup-page .lup-heading{margin-bottom:22px}.lup-page .lup-heading h1{margin:0;font-size:30px}.lup-page .lup-heading p{margin:6px 0 0;color:#64748b;font-size:14px;line-height:1.5}
+.lup-page .lup-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;align-items:start}
+.lup-page .lup-card{min-width:0;background:white;border:1px solid var(--lup-border);border-radius:12px;padding:18px;box-shadow:0 2px 8px #123e500a}
+.lup-page .lup-desktop-heading,.lup-page .lup-mobile-toggle{width:100%;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;min-height:44px}
+.lup-page .lup-mobile-toggle{display:none}
+.lup-page .lup-avatar{display:grid;place-items:center;flex:0 0 44px;width:44px;height:44px;border-radius:50%;background:#dceff1;color:var(--lup-teal);font-size:20px;font-weight:700}
+.lup-page .lup-identity{display:grid;gap:4px;flex:1;min-width:0}.lup-page .lup-name{font-size:18px;font-weight:700;min-width:0;overflow-wrap:anywhere}.lup-page .lup-identity small{color:#64748b;font-size:12px}.lup-page .lup-arrow{margin-left:auto;flex-shrink:0;color:var(--lup-teal);font-size:13px}
+.lup-page .lup-content{display:grid;gap:12px;margin-top:16px;padding-top:12px;border-top:1px solid var(--lup-border)}
+.lup-page .lup-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.lup-page .lup-metric{min-width:0;display:grid;gap:7px;background:#f0f7f8;border:1px solid var(--lup-border);border-radius:8px;padding:12px}.lup-page .lup-metric span,.lup-page .lup-row span,.lup-page .lup-balance>span{font-size:12px;color:#64748b}.lup-page .lup-metric strong{font-size:19px;color:var(--lup-teal)}
+.lup-page .lup-completed{background:#f0fdf4}.lup-page .lup-completed strong,.lup-page .lup-risk-low{color:#166534}.lup-page .lup-active{background:#fff7ed}.lup-page .lup-active strong,.lup-page .lup-risk-medium{color:#92400e}.lup-page .lup-risk-high{color:#b91c1c}
+.lup-page .lup-row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0;font-size:13px}.lup-page .lup-row strong,.lup-page .lup-row b{text-align:right;min-width:0;overflow-wrap:anywhere}
+.lup-page .lup-progress{display:grid;gap:8px}.lup-page .lup-track{height:7px;background:#e2e8f0;border-radius:999px;overflow:hidden}.lup-page .lup-track>div{height:100%;background:#00828b;border-radius:999px}
+.lup-page .lup-balance{display:grid;gap:10px;padding:12px;background:#edf7f7;border:1px solid var(--lup-border);border-radius:8px}.lup-page .lup-balance>strong{font-size:23px;color:var(--lup-teal);overflow-wrap:anywhere}.lup-page .lup-view{width:100%}
+@media(min-width:768px){.lup-page .lup-card:hover{border-color:#94b7bd}}
+@media(max-width:767px){.lup-page{padding:64px 12px 24px}.lup-page .lup-heading h1{font-size:25px}.lup-page .lup-heading{margin-bottom:16px}.lup-page .lup-grid{grid-template-columns:minmax(0,1fr);gap:10px}.lup-page .lup-card{padding:12px}.lup-page .lup-desktop-heading{display:none}.lup-page .lup-mobile-toggle{display:flex}.lup-page .lup-mobile-toggle .lup-name{flex:1;font-size:16px}.lup-page .lup-card:not(.lup-expanded) .lup-content{display:none}.lup-page .lup-content{margin-top:12px}.lup-page .lup-metric{padding:10px}.lup-page .lup-metric strong{font-size:17px}}
+
+/* Loan Profiles navigation and transaction dialog */
+.lup-page .lup-nav{display:flex;flex-wrap:wrap;gap:10px}
+.lup-page .lup-nav button{background:white;color:var(--lup-teal)}
+.lup-page .lup-nav .lup-primary{background:var(--lup-teal);color:white}
+.lup-page .lup-overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.3);backdrop-filter:blur(4px);padding:12px;z-index:1000}
+.lup-page .lup-dialog{background:white;border-radius:12px;padding:25px;width:400px;max-width:100%;max-height:90vh;max-height:90dvh;overflow:auto;box-shadow:0 5px 15px rgba(0,0,0,.3)}
+.lup-page .lup-close{display:block;margin:0 0 10px auto;min-height:44px;padding:8px 14px;border:1px solid var(--lup-border);border-radius:8px;background:white;color:var(--lup-teal);cursor:pointer}
+@media(max-width:767px){.lup-page .lup-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:18px}.lup-page .lup-nav .lup-primary{grid-column:1/-1}.lup-page .lup-dialog{padding:16px}}

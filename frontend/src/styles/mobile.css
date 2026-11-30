@@ -1514,3 +1514,163 @@ left: 12px;
     border-radius: 8px;
   }
 }
+
+
+/* ========================================
+   MOBILE LOGIN PAGE - Android and iOS
+   ======================================== */
+
+@media screen and (max-width: 767px) {
+
+  .vrinloop-login-page {
+    width: 100%;
+    min-width: 0;
+    min-height: 100vh !important;
+    min-height: 100dvh !important;
+    box-sizing: border-box;
+    flex-direction: column;
+    flex-wrap: nowrap !important;
+    justify-content: flex-start !important;
+    align-items: center !important;
+    gap: 20px !important;
+    padding: 32px 16px !important;
+    overflow: visible !important;
+  }
+
+  /* VRinLoop branding */
+  .vrinloop-login-page > div:first-child {
+    width: 100%;
+    max-width: 420px !important;
+    margin: 0 !important;
+    text-align: center;
+    box-sizing: border-box;
+  }
+
+  .vrinloop-login-page > div:first-child > h1 {
+    font-size: clamp(32px, 10vw, 42px) !important;
+    margin: 0 !important;
+  }
+
+  /* Hide tagline and features on Login only */
+  .vrinloop-login-page > div:first-child > h2,
+  .vrinloop-login-page > div:first-child > div {
+    display: none !important;
+  }
+
+  /* Login card */
+  .vrinloop-login-page > form {
+    width: 100% !important;
+    max-width: 420px;
+    min-width: 0;
+    padding: 24px 18px !important;
+    border-radius: 16px !important;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  /* Login heading */
+  .vrinloop-login-page form h1 {
+    font-size: 30px !important;
+    margin: 0 0 10px !important;
+  }
+
+  .vrinloop-login-page form > div:first-child {
+    margin-bottom: 18px !important;
+  }
+
+  .vrinloop-login-page form p {
+    font-size: 14px;
+    line-height: 1.5 !important;
+  }
+
+  /* Equal input and button widths */
+  .vrinloop-login-page input,
+  .vrinloop-login-page button {
+    width: 100% !important;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    border-radius: 10px !important;
+    min-height: 48px;
+    font-size: 16px !important;
+  }
+
+  .vrinloop-login-page input {
+    padding: 14px !important;
+  }
+
+  /* Reserve space for Show/Hide password */
+  .vrinloop-login-page input[name="password"] {
+    padding-right: 76px !important;
+  }
+
+  .vrinloop-login-page form input + span {
+    right: 14px !important;
+    font-size: 14px;
+  }
+
+  /* Forgot Password and Signup links */
+  .vrinloop-login-page form a {
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow-wrap: anywhere;
+  }
+
+  .vrinloop-login-page input:focus-visible {
+    outline: 2px solid #9575cd !important;
+    outline-offset: 2px;
+  }
+}
+
+/* ========================================
+   VRINLOOP BRAND LOGO
+   ======================================== */
+
+/* Hide image logo on desktop */
+.vrinloop-mobile-logo {
+  display: none;
+}
+
+/* Mobile Login logo */
+@media screen and (max-width: 767px) {
+
+  .vrinloop-login-page .vrinloop-desktop-brand {
+    display: none !important;
+  }
+
+  .vrinloop-login-page .vrinloop-mobile-logo {
+    display: block;
+    width: 100%;
+    max-width: 320px;
+    height: auto;
+    object-fit: contain;
+    margin: 0 auto;
+  }
+
+  .vrinloop-login-page {
+    padding-top: 24px !important;
+    gap: 16px !important;
+  }
+
+  .vrinloop-login-page > div:first-child {
+    align-items: center;
+  }
+}
+
+/* VRinLoop desktop branding */
+
+@media screen and (min-width: 768px) {
+
+  .vrinloop-login-page .vrinloop-desktop-brand {
+    display: none !important;
+  }
+
+  .vrinloop-login-page .vrinloop-mobile-logo {
+    display: block !important;
+    width: 420px;
+    max-width: 100%;
+    height: auto;
+    object-fit: contain;
+    margin: 0 0 15px;
+  }
+}

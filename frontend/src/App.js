@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-
+import { useEffect, useLayoutEffect, useState } from "react";
 import {
   getSessionId,
   getSessionSnapshot,
@@ -36,6 +35,15 @@ import AboutVRinLoop from "./pages/AboutVRinLoop";
 
 function AppContent() {
   const location = useLocation();
+
+  // Reset scroll position when navigating to another page
+  useLayoutEffect(() => {
+    window.scrollTo({
+      top: 0,
+      left: 0,
+      behavior: "instant",
+    });
+  }, [location.pathname]);
 
   const [sessionId, setSessionId] = useState(getSessionId);
 

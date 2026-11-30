@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { formatCurrency } from "../utils/format";
 import API from "../services/api";
+import AddTransaction from "../components/AddTransaction";
+import "../styles/loanUsersProfile.css";
 import { getLoanSummary } from "../utils/loanSummary";
 import {
   getToken,
@@ -11,6 +13,16 @@ import {
 
 function LoanUsersPage() {
   const [data, setData] = useState([]);
+  const [openForm, setOpenForm] = useState(false);
+  const [expandedUsers, setExpandedUsers] = useState(() => new Set());
+  const toggleUser = (name) => {
+    setExpandedUsers(previous => {
+      const next = new Set(previous);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
+  };
 const [loading, setLoading] = useState(true);
 const [error, setError] = useState("");
 
@@ -137,456 +149,76 @@ if (loading || error) {
 }
 
   return (
-    <div
-      style={{
-        padding: 30,
-        paddingLeft: 95,
-
-        minHeight: "100vh",
-
-        background: "linear-gradient(135deg,#f8fafc,#eef2ff)",
-
-        fontFamily: "'Inter', sans-serif",
-      }}
-    >
-      {/* HEADER */}
-
-      <div
-        style={{
-          display: "flex",
-          gap: 12,
-          marginBottom: 25,
-          flexWrap: "wrap",
-        }}
-      >
-        {/* DASHBOARD */}
-
-        <button
-          onClick={() => navigate("/")}
-          style={{
-            background: "linear-gradient(135deg,#2563eb,#3b82f6)",
-
-            color: "white",
-
-            border: "none",
-
-            padding: "12px 22px",
-
-            borderRadius: 14,
-
-            cursor: "pointer",
-
-            fontWeight: "bold",
-
-            fontSize: 14,
-
-            boxShadow: "0 8px 18px rgba(37,99,235,0.25)",
-
-            transition: "0.25s",
-          }}
-        >
-          ⬅ Dashboard
-        </button>
-
-        {/* USER PROFILES */}
-      </div>
-
-      <div
-        style={{
-          marginBottom: 35,
-        }}
-      >
-        <h1
-          style={{
-            margin: 0,
-            fontSize: 46,
-            fontWeight: "900",
-            color: "#0f172a",
-          }}
-        >
-          💳 Loan Profiles
-        </h1>
-
-        <p
-          style={{
-            marginTop: 10,
-            color: "#64748b",
-            fontSize: 17,
-          }}
-        >
-          Advanced EMI tracking, repayment analytics and loan health monitoring
-        </p>
-      </div>
-
-      {/* GRID */}
-
-      <div
-        style={{
-          display: "grid",
-
-          gridTemplateColumns: "repeat(3,minmax(0,1fr))",
-
-          gap: 16,
-          marginTop: 25,
-        }}
-      >
-        {users.map((user) => {
+    <main className="lup-page">
+      <nav className="lup-nav" aria-label="Loan profile navigation">
+        <button type="button" onClick={() => navigate("/")}>Dashboard</button>
+        <button type="button" onClick={() => navigate("/my-profile")}>My Profile</button>
+        <button type="button" className="lup-primary" onClick={() => setOpenForm(true)}>+ Add Transaction</button>
+      </nav>
+      {openForm && (
+        <div className="lup-overlay" onClick={() => setOpenForm(false)}>
+          <div className="lup-dialog" role="dialog" aria-modal="true" aria-label="Add Transaction" onClick={(event) => event.stopPropagation()}>
+            <button type="button" className="lup-close" onClick={() => setOpenForm(false)}>Close</button>
+            <AddTransaction refresh={() => { if (isCurrentSession(sessionToken, sessionId)) window.location.reload(); }} />
+          </div>
+        </div>
+      )}
+      <header className="lup-heading">
+        <h1>Loan Profiles</h1>
+        <p>Advanced EMI tracking, repayment analytics and loan health monitoring</p>
+      </header>
+      <div className="lup-grid">
+        {users.map((user, index) => {
           if (!user.isComplete) {
-  return (
-    <div
-      key={user.name}
-      className="loan-financial-warning"
-      role="alert"
-    >
-      <h3>{user.name}</h3>
-      Loan financial totals require verification.
-    </div>
-  );
-}
-          const progress =
-            user.totalEmis === 0
-              ? 0
-              : Math.round((user.paidEmis / user.totalEmis) * 100);
-
-          const risk =
-            user.totalLatePayments === 0
-              ? "LOW"
-              : user.totalLatePayments <= 3
-                ? "MEDIUM"
-                : "HIGH";
-
+            return (
+              <div key={user.name} className="loan-financial-warning" role="alert">
+                <h3>{user.name}</h3>
+                Loan financial totals require verification.
+              </div>
+            );
+          }
+          const progress = user.totalEmis === 0 ? 0 : Math.round((user.paidEmis / user.totalEmis) * 100);
+          const risk = user.totalLatePayments === 0 ? "LOW" : user.totalLatePayments <= 3 ? "MEDIUM" : "HIGH";
+          const expanded = expandedUsers.has(user.name);
+          const contentId = `lup-content-${index}`;
+          const openProfile = () => navigate(`/profile/${encodeURIComponent(user.name)}`);
           return (
-            <div
-              key={user.name}
-              onClick={() =>
-  navigate(`/profile/${encodeURIComponent(user.name)}`)
-}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = "translateY(-8px)";
-
-                e.currentTarget.style.boxShadow =
-                  "0 18px 40px rgba(99,102,241,0.18)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = "translateY(0px)";
-
-                e.currentTarget.style.boxShadow =
-                  "0 10px 30px rgba(15,23,42,0.08)";
-              }}
-              style={{
-                background: "linear-gradient(145deg,#ffffff,#f8fafc)",
-
-                borderRadius: 30,
-
-                padding: 28,
-
-                cursor: "pointer",
-
-                boxShadow: "0 10px 30px rgba(15,23,42,0.08)",
-
-                transition: "all 0.25s ease",
-              }}
-            >
-              {/* TOP */}
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  marginBottom: 24,
-                }}
-              >
-                <div>
-                  <h2
-                    style={{
-                      margin: 0,
-                      fontSize: 34,
-                      fontWeight: "800",
-                      color: "#4338ca",
-                    }}
-                  >
-                    {user.name}
-                  </h2>
-
-                  <p
-                    style={{
-                      marginTop: 8,
-                      color: "#64748b",
-                    }}
-                  >
-                    Loan Analytics Profile
-                  </p>
+            <article key={user.name} className={`lup-card ${expanded ? "lup-expanded" : ""}`}>
+              <button type="button" className="lup-mobile-toggle" onClick={() => toggleUser(user.name)} aria-expanded={expanded} aria-controls={contentId}>
+                <span className="lup-avatar" aria-hidden="true">{user.name.charAt(0)}</span>
+                <span className="lup-name">{user.name}</span>
+                <span className="lup-arrow" aria-hidden="true">{expanded ? "\u25B2" : "\u25BC"}</span>
+              </button>
+              <button type="button" className="lup-desktop-heading" onClick={openProfile}>
+                <span className="lup-avatar" aria-hidden="true">{user.name.charAt(0)}</span>
+                <span className="lup-identity"><strong className="lup-name">{user.name}</strong><small>Loan Analytics Profile</small></span>
+                <span aria-hidden="true">{"\u203A"}</span>
+              </button>
+              <div className="lup-content" id={contentId}>
+                <div className="lup-metrics">
+                  {[["Total Loans",user.totalLoans,"total"],["Completed",user.completedLoans,"completed"],["Active Loans",user.activeLoans,"active"],["Settled Loans",user.settledLoans,"settled"]].map(([label,value,tone]) => (
+                    <div className={`lup-metric lup-${tone}`} key={label}><span>{label}</span><strong>{value}</strong></div>
+                  ))}
                 </div>
-
-                <div
-                  style={{
-                    width: 60,
-                    height: 60,
-                    borderRadius: "50%",
-
-                    background: "linear-gradient(135deg,#6366f1,#8b5cf6)",
-
-                    display: "flex",
-                    justifyContent: "center",
-                    alignItems: "center",
-
-                    color: "white",
-
-                    fontSize: 24,
-                    fontWeight: "bold",
-                  }}
-                >
-                  {user.name.charAt(0)}
+                <div className="lup-row"><span>Risk Level</span><strong className={`lup-risk-${risk.toLowerCase()}`}>{risk}</strong></div>
+                <div className="lup-row"><span>Cancelled EMIs</span><strong>{user.cancelledEmis}</strong></div>
+                <div className="lup-progress">
+                  <div className="lup-row"><span>EMIs Actually Paid</span><strong>{progress}%</strong></div>
+                  <div className="lup-track" role="progressbar" aria-label="EMIs actually paid" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><div style={{width: `${progress}%`}} /></div>
                 </div>
+                <div className="lup-balance">
+                  <span>Remaining Loan Balance</span>
+                  <strong>{formatCurrency(user.totalRemaining)}</strong>
+                  <div className="lup-row"><span>Actual Received</span><b>{formatCurrency(user.actualReceived)}</b></div>
+                  <div className="lup-row"><span>Waived Amount</span><b>{formatCurrency(user.waivedAmount)}</b></div>
+                </div>
+                <button type="button" className="lup-view" onClick={openProfile}>View Loan Profile <span aria-hidden="true">{"\u2192"}</span></button>
               </div>
-
-              {/* STATS */}
-
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: 14,
-                }}
-              >
-                <div
-                  style={{
-                    background: "#eef2ff",
-                    padding: 16,
-                    borderRadius: 18,
-                  }}
-                >
-                  <p
-                    style={{
-                      margin: 0,
-                      color: "#64748b",
-                      fontSize: 13,
-                    }}
-                  >
-                    Total Loans
-                  </p>
-
-                  <h2
-                    style={{
-                      marginTop: 10,
-                      marginBottom: 0,
-                      color: "#4338ca",
-                    }}
-                  >
-                    {user.totalLoans}
-                  </h2>
-                </div>
-
-                <div
-                  style={{
-                    background: "#f0fdf4",
-                    padding: 16,
-                    borderRadius: 18,
-                  }}
-                >
-                  <p
-                    style={{
-                      margin: 0,
-                      color: "#64748b",
-                      fontSize: 13,
-                    }}
-                  >
-                    Completed
-                  </p>
-
-                  <h2
-                    style={{
-                      marginTop: 10,
-                      marginBottom: 0,
-                      color: "#16a34a",
-                    }}
-                  >
-                    {user.completedLoans}
-                  </h2>
-                </div>
-
-                <div
-                  style={{
-                    background: "#fef2f2",
-                    padding: 16,
-                    borderRadius: 18,
-                  }}
-                >
-                  <p
-                    style={{
-                      margin: 0,
-                      color: "#64748b",
-                      fontSize: 13,
-                    }}
-                  >
-                    Active Loans
-                  </p>
-
-                  <h2
-                    style={{
-                      marginTop: 10,
-                      marginBottom: 0,
-                      color: "#dc2626",
-                    }}
-                  >
-                    {user.activeLoans}
-                  </h2>
-                </div>
-
-                <div
-                  style={{
-                    background: "#fff7ed",
-                    padding: 16,
-                    borderRadius: 18,
-                  }}
-                >
-                  <p
-                    style={{
-                      margin: 0,
-                      color: "#64748b",
-                      fontSize: 13,
-                    }}
-                  >
-                    Risk Level
-                  </p>
-
-                  <h2
-                    style={{
-                      marginTop: 10,
-                      marginBottom: 0,
-
-                      color:
-                        risk === "LOW"
-                          ? "#16a34a"
-                          : risk === "MEDIUM"
-                            ? "#f59e0b"
-                            : "#dc2626",
-                    }}
-                  >
-                    {risk}
-                  </h2>
-                </div>
-              </div>
-
-              <div
-  style={{
-    background: "#f3e8ff",
-    padding: 16,
-    borderRadius: 18,
-    marginTop: 14,
-    color: "#6b21a8",
-  }}
->
-  <strong>Settled Loans: {user.settledLoans}</strong>
-
-  <p style={{ marginBottom: 0 }}>
-    Cancelled EMIs: {user.cancelledEmis}
-  </p>
-</div>
-
-              {/* PROGRESS */}
-
-              <div
-                style={{
-                  marginTop: 24,
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    marginBottom: 10,
-                  }}
-                >
-                  <span
-                    style={{
-                      color: "#64748b",
-                      fontWeight: "600",
-                    }}
-                  >
-                    EMIs Actually Paid
-                  </span>
-
-                  <span
-                    style={{
-                      color: "#4338ca",
-                      fontWeight: "bold",
-                    }}
-                  >
-                    {progress}%
-                  </span>
-                </div>
-
-                <div
-                  style={{
-                    height: 14,
-                    background: "#e2e8f0",
-                    borderRadius: 999,
-                    overflow: "hidden",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${progress}%`,
-                      height: "100%",
-
-                      background: "linear-gradient(90deg,#4f46e5,#8b5cf6)",
-
-                      borderRadius: 999,
-                    }}
-                  />
-                </div>
-              </div>
-
-              {/* FOOTER */}
-
-              <div
-                style={{
-                  marginTop: 25,
-
-                  background: "linear-gradient(135deg,#0f172a,#1e293b)",
-
-                  padding: 18,
-
-                  borderRadius: 22,
-
-                  color: "white",
-                }}
-              >
-                <p
-                  style={{
-                    margin: 0,
-                    color: "#cbd5e1",
-                    fontSize: 13,
-                  }}
-                >
-                  Remaining Loan Balance
-                </p>
-
-                <h1
-                  style={{
-                    marginTop: 10,
-                    marginBottom: 0,
-                    fontSize: 34,
-                    fontWeight: "900",
-                  }}
-                >
-                  {formatCurrency(user.totalRemaining)}
-                </h1>
-                <p style={{ fontSize: 13 }}>
-  Actual Received: {formatCurrency(user.actualReceived)}
-</p>
-
-<p style={{ fontSize: 13, marginBottom: 0 }}>
-  Waived Amount: {formatCurrency(user.waivedAmount)}
-</p>
-              </div>
-            </div>
+            </article>
           );
         })}
       </div>
-    </div>
+    </main>
   );
 }
 

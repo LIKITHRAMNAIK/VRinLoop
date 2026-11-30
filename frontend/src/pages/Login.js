@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 
 import authAPI from "../services/authApi";
+import vrinloopLogo from "../assets/vrinloop-logo.png";
 import {
   saveSession,
   getSessionSnapshot,
@@ -119,6 +120,7 @@ useEffect(() => {
 
   return (
     <div
+      className="vrinloop-login-page"
       style={{
         minHeight: "100vh",
         overflow: "hidden",
@@ -145,15 +147,22 @@ useEffect(() => {
         }}
       >
         <h1
-          style={{
-            fontSize: 70,
-            marginTop: 0,
-            marginBottom: 10,
-            color: "#4f46e5",
-          }}
-        >
-          VRinLoop
-        </h1>
+  className="vrinloop-desktop-brand"
+  style={{
+    fontSize: 70,
+    marginTop: 0,
+    marginBottom: 10,
+    color: "#4f46e5",
+  }}
+>
+  VRinLoop
+</h1>
+
+<img
+  src={vrinloopLogo}
+  alt="VRinLoop"
+  className="vrinloop-mobile-logo"
+/>
 
         <h2
           style={{
