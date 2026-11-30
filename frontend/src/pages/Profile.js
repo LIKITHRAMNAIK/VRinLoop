@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import API from "../services/api";
+import "../styles/individualProfile.css";
 import NormalProfile from "./NormalProfile";
 import RotationProfile from "./RotationProfile";
 import { formatCurrency } from "../utils/format";
@@ -21,6 +22,24 @@ import {
   getSessionId,
   isCurrentSession,
 } from "../utils/session";
+
+function MobileProfileSection({ title, summary, children }) {
+  const [expanded, setExpanded] = useState(false);
+  const contentId = React.useId();
+  return (
+    <div className="ip-mobile-section">
+      <button type="button" className="ip-section-toggle"
+        aria-expanded={expanded} aria-controls={contentId}
+        onClick={() => setExpanded((previous) => !previous)}>
+        <span><strong>{title}</strong><small>{summary}</small></span>
+        <span aria-hidden="true">{expanded ? "▲" : "▼"}</span>
+      </button>
+      <div id={contentId} className={`ip-section-content ${expanded ? "ip-open" : ""}`}>
+        {children}
+      </div>
+    </div>
+  );
+}
 
 function Profile() {
   const { name } = useParams();
@@ -782,7 +801,7 @@ if (!currentProfile || currentProfile.error) {
 }
 
 return (
-  <div style={{ padding: 20 }}>
+  <div className="ip-page" style={{ padding: 20, background: "#f8fafc" }}>
     <LoanPaymentSuccess
       open={Boolean(loanPaymentResult)}
       selectedLoan={loanPaymentResult}
@@ -800,13 +819,14 @@ return (
     />
 
     <button
+      className="ip-back"
       onClick={() => navigate("/")}
         style={{
           marginBottom: 15,
           padding: "8px 14px",
           borderRadius: 8,
           border: "none",
-          background: "#4CAF50",
+          background: "#006b75",
           color: "white",
           cursor: "pointer",
           fontWeight: "bold",
@@ -816,18 +836,18 @@ return (
       </button>
 
       {/* <h1>{name}'s Profile</h1> */}
-      <div
+      <div className="ip-overview"
         style={{
           background: "#ffffff",
           borderRadius: 34,
           padding: 16,
           marginBottom: 35,
-          boxShadow: "0 12px 35px rgba(0,0,0,0.08)",
+          boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
         }}
       >
         {/* PROFILE FILTER */}
 
-        <div
+        <div className="ip-tabs"
           style={{
             display: "flex",
             gap: 12,
@@ -864,7 +884,7 @@ return (
                 fontWeight: "bold",
                 fontSize: 14,
 
-                background: profileFilter === item.key ? "#2563eb" : "white",
+                background: profileFilter === item.key ? "#006b75" : "white",
 
                 color: profileFilter === item.key ? "white" : "#0f172a",
 
@@ -879,9 +899,9 @@ return (
         </div>
 
         {/* PROFILE HERO */}
-        <div
+        <div className="ip-hero"
           style={{
-            background: "linear-gradient(135deg, #0F172A, #1E293B)",
+            background: "#1e293b",
             borderRadius: 28,
             padding: "30px",
             marginBottom: 20,
@@ -891,7 +911,7 @@ return (
             alignItems: "center",
             flexWrap: "wrap",
             gap: 20,
-            boxShadow: "0 12px 30px rgba(0,0,0,0.15)",
+            boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
           }}
         >
           <div
@@ -906,13 +926,13 @@ return (
                 width: 85,
                 height: 85,
                 borderRadius: "50%",
-                background: "linear-gradient(135deg,#8B5CF6,#6366F1)",
+                background: "#006b75",
                 display: "flex",
                 justifyContent: "center",
                 alignItems: "center",
                 fontSize: 34,
                 fontWeight: "bold",
-                boxShadow: "0 8px 20px rgba(99,102,241,0.4)",
+                boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
               }}
             >
               {name.charAt(0).toUpperCase()}
@@ -1004,7 +1024,7 @@ return (
         </div>
 
         {/* INCOMING / OUTGOING */}
-        <div
+        <div className="ip-balances"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit, minmax(260px,1fr))",
@@ -1012,13 +1032,13 @@ return (
           }}
         >
           {/* INCOMING */}
-          <div
+          <div className="ip-incoming"
             style={{
-              background: "linear-gradient(135deg,#16a34a,#22c55e)",
-              color: "white",
+              background: "#f0fdf4",
+              color: "#166534",
               padding: 22,
               borderRadius: 24,
-              boxShadow: "0 10px 25px rgba(34,197,94,0.25)",
+              boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
               position: "relative",
               overflow: "hidden",
             }}
@@ -1042,6 +1062,7 @@ return (
                 opacity: 0.9,
               }}
             >
+              <span className="ip-money-icon" aria-hidden="true">↓</span>
               Total Incoming
             </p>
 
@@ -1057,13 +1078,13 @@ return (
           </div>
 
           {/* OUTGOING */}
-          <div
+          <div className="ip-outgoing"
             style={{
-              background: "linear-gradient(135deg,#dc2626,#ef4444)",
-              color: "white",
+              background: "#fef2f2",
+              color: "#991b1b",
               padding: 22,
               borderRadius: 24,
-              boxShadow: "0 10px 25px rgba(239,68,68,0.25)",
+              boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
               position: "relative",
               overflow: "hidden",
             }}
@@ -1087,6 +1108,7 @@ return (
                 opacity: 0.9,
               }}
             >
+              <span className="ip-money-icon" aria-hidden="true">↑</span>
               Total Outgoing
             </p>
 
@@ -1103,10 +1125,21 @@ return (
         </div>
       </div>
 
+      <label className="ip-mobile-filter">
+        <span>Transaction type</span>
+        <select value={profileFilter} onChange={(event) => setProfileFilter(event.target.value)}>
+          <option value="all">All</option>
+          <option value="normal">Normal</option>
+          <option value="rotation">Rotation</option>
+          <option value="loan">Loans</option>
+        </select>
+      </label>
+
       {/* ================= ALERTS ================= */}
 
       {alerts.length > 0 && (
-        <div
+        <MobileProfileSection key={`${sessionId}:${name}:Financial Alerts`} title="Financial Alerts" summary={`${alerts.length} alerts`}>
+        <div className="ip-alerts"
           style={{
             marginBottom: 40,
           }}
@@ -1208,18 +1241,20 @@ return (
             ))}
           </div>
         </div>
+        </MobileProfileSection>
       )}
 
       {/* GLOBAL FINANCIAL ANALYTICS */}
 
-      <div
+        <MobileProfileSection key={`${sessionId}:${name}:Financial Analytics`} title="Financial Analytics" summary={"View financial overview"}>
+      <div className="ip-analytics"
         style={{
           marginTop: 35,
           marginBottom: 35,
           background: "#ffffff",
           borderRadius: 30,
           padding: 28,
-          boxShadow: "0 12px 35px rgba(0,0,0,0.07)",
+          boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
         }}
       >
         {/* HEADER */}
@@ -1259,18 +1294,19 @@ return (
           </div>
 
           <button
+            className="ip-analytics-button"
             onClick={() =>
   navigate(`/loan-analytics/${encodeURIComponent(name)}`)
 }
             style={{
-              background: "linear-gradient(135deg,#5E35B1,#7C3AED)",
+              background: "#006b75",
               color: "white",
               border: "none",
               padding: "12px 18px",
               borderRadius: 14,
               cursor: "pointer",
               fontWeight: "bold",
-              boxShadow: "0 10px 24px rgba(94,53,177,0.25)",
+              boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
             }}
           >
             📈 View Loan Analytics
@@ -1313,7 +1349,7 @@ color:
 
         {/* GRID */}
 
-        <div
+        <div className="ip-metrics"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))",
@@ -1625,6 +1661,7 @@ color:
         </div>
       </div>
 
+        </MobileProfileSection>
       {!financialSummaryComplete && (
   <div className="loan-financial-warning" role="alert">
     Loan financial totals require verification.
@@ -1637,6 +1674,7 @@ color:
 
       {/* NORMAL */}
       {filteredNormalData.length > 0 && (
+        <MobileProfileSection key={`${sessionId}:${name}:Normal Payments`} title="Normal Payments" summary={`${filteredNormalData.length} transactions`}>
         <>
           {filteredNormalData.length > 0 && (
             <div
@@ -1649,7 +1687,7 @@ color:
                   background: "white",
                   borderRadius: 28,
                   padding: 24,
-                  boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
+                  boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
                   border: "1px solid #e2e8f0",
                 }}
               >
@@ -1805,10 +1843,12 @@ color:
             </div>
           )}
         </>
+        </MobileProfileSection>
       )}
 
       {/* ROTATION */}
       {filteredRotationData.length > 0 && (
+        <MobileProfileSection key={`${sessionId}:${name}:Rotation Payments`} title="Rotation Payments" summary={`${filteredRotationData.length} transactions`}>
         <>
           {filteredRotationData.length > 0 && (
             <div
@@ -1821,7 +1861,7 @@ color:
                   background: "white",
                   borderRadius: 28,
                   padding: 24,
-                  boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
+                  boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
                   border: "1px solid #e2e8f0",
                 }}
               >
@@ -1988,10 +2028,12 @@ color:
             </div>
           )}
         </>
+        </MobileProfileSection>
       )}
 
       {/* LOANS */}
       {filteredLoanData.length > 0 && (
+        <MobileProfileSection key={`${sessionId}:${name}:Loan Payments`} title="Loan Payments" summary={`${filteredLoanData.length} loans`}>
         <>
           {filteredLoanData.length > 0 && (
             <div
@@ -2004,7 +2046,7 @@ color:
                   background: "white",
                   borderRadius: 28,
                   padding: 24,
-                  boxShadow: "0 10px 30px rgba(0,0,0,0.06)",
+                  boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
                   border: "1px solid #e2e8f0",
                 }}
               >
@@ -2180,10 +2222,12 @@ color:
             </div>
           )}
         </>
+        </MobileProfileSection>
       )}
       {/* ================= ACTIVITY TIMELINE ================= */}
 
       {activities.length > 0 && (
+        <MobileProfileSection key={`${sessionId}:${name}:Activity Timeline`} title="Activity Timeline" summary={`${activities.length} activities`}>
         <div style={{ marginTop: 50 }}>
           <h2
             style={{
@@ -2245,7 +2289,7 @@ color:
                     background: "white",
                     borderRadius: 18,
                     padding: 18,
-                    boxShadow: "0 6px 20px rgba(0,0,0,0.06)",
+                    boxShadow: "0 3px 12px rgba(15,23,42,0.06)",
 
                     borderLeft: `5px solid ${activity.color}`,
                   }}
@@ -2349,6 +2393,7 @@ color:
             ))}
           </div>
         </div>
+        </MobileProfileSection>
       )}
     </div>
   );
