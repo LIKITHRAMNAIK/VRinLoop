@@ -265,15 +265,16 @@ const nonLoanSummary = {
   net: incoming - outgoing,
 };
 
-// Include validated outstanding loan repayments
-const totalIncoming = incoming + loanSummary.outstandingAmount;
+// Restore original dashboard calculation
+const totalIncoming = incoming;
+const totalOutgoing = outgoing + loanSummary.outstandingAmount;
 
 res.json({
   incoming: totalIncoming,
-  outgoing,
+  outgoing: totalOutgoing,
   interest,
   principal,
-  net: totalIncoming - outgoing,
+  net: totalIncoming - totalOutgoing,
 
   financialSummaryComplete: loanSummary.isComplete,
 
