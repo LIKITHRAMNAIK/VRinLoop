@@ -53,7 +53,7 @@ const runMonthlyStatementCron = async (testUserId = null) => {
         });
 
         console.log(
-          `${user.name}: ${transactions.length} transactions`
+          `${String(user.name ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch])}: ${transactions.length} transactions`
         );
 
         pdfPath = await generateMonthlyStatement(
@@ -65,9 +65,9 @@ const runMonthlyStatementCron = async (testUserId = null) => {
 
         const emailSent = await sendMail(
           user.email,
-          "📄 Monthly Financial Statement",
+          "ðŸ“„ Monthly Financial Statement",
           `
-          <p>Hello ${user.name},</p>
+          <p>Hello ${String(user.name ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch])},</p>
 
           <p>
             Your monthly VRinLoop

@@ -1,4 +1,12 @@
 const sendMail = require("../utils/sendMail");
+const { getLoanFinancials } = require("../utils/loanFinancials");
+const escapeText = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch]);
+const assertOwner = (user, tx) => {
+  if (!user?._id || !user.email || !tx?.user || String(user._id) !== String(tx.user)) throw new Error("Notification ownership mismatch");
+};
+const money = value => "&#8377;" + Number(value).toLocaleString("en-IN", {maximumFractionDigits: 2});
+const line = (label, value) => `<p>${label}: ${value}</p>`;
+
 const formatDate = (date) => {
   return new Date(date)
     .toLocaleDateString("en-GB", {
@@ -63,7 +71,7 @@ const buildPaymentContent = async (transactions) => {
           margin-left:10px;
         "
       >
-        🔴 Overdue By
+        ðŸ”´ Overdue By
         ${overdueDays}
         Day${overdueDays > 1 ? "s" : ""}
       </span>
@@ -75,11 +83,11 @@ const buildPaymentContent = async (transactions) => {
     if (tx.transaction_type === "normal") {
       // your normal code
       const remaining =
-        Number(tx.principal_amount || 0) - Number(tx.paid_amount || 0);
+        Math.max(0, Number(tx.principal_amount || 0) - Number(tx.paid_amount || 0));
 
       content += `
         <div style="margin-bottom:20px;">
-          <h3>💰 Normal Payment</h3>
+          <h3>ðŸ’° Normal Payment</h3>
 
           <p>
   <b
@@ -87,7 +95,7 @@ const buildPaymentContent = async (transactions) => {
       font-size:16px;
     "
   >
-    ${tx.person_name}
+    ${escapeText(tx.person_name)}
     (${getDirection(tx)})
   </b>
 
@@ -97,17 +105,17 @@ const buildPaymentContent = async (transactions) => {
 
           <p>
 Principal:
-₹${Number(tx.principal_amount || 0).toLocaleString("en-IN")}
+â‚¹${Number(tx.principal_amount || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
 Paid:
-₹${Number(tx.paid_amount || 0).toLocaleString("en-IN")}
+â‚¹${Number(tx.paid_amount || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
 Remaining:
-₹${Number(remaining || 0).toLocaleString("en-IN")}
+â‚¹${Number(remaining || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
@@ -148,7 +156,7 @@ ${formatDate(tx.due_date)}
       content += `
     <div style="margin-bottom:20px;">
 
-      <h3>🔄 Rotation Payment</h3>
+      <h3>ðŸ”„ Rotation Payment</h3>
 
       <p>
   <b
@@ -156,7 +164,7 @@ ${formatDate(tx.due_date)}
       font-size:16px;
     "
   >
-    ${tx.person_name}
+    ${escapeText(tx.person_name)}
 (${getDirection(tx)})
   </b>
 
@@ -165,12 +173,12 @@ ${formatDate(tx.due_date)}
 
       <p>
         Principal:
-        ₹${Number(tx.principal_amount).toLocaleString("en-IN")}
+        â‚¹${Number(tx.principal_amount).toLocaleString("en-IN")}
       </p>
 
       <p>
         Base Interest:
-        ₹${Number(tx.base_interest).toLocaleString("en-IN")}
+        â‚¹${Number(tx.base_interest).toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -180,17 +188,17 @@ ${formatDate(tx.due_date)}
 
       <p>
         Added Interest:
-        ₹${addedInterest.toLocaleString("en-IN")}
+        â‚¹${addedInterest.toLocaleString("en-IN")}
       </p>
 
       <p>
         Total Interest:
-        ₹${totalInterest.toLocaleString("en-IN")}
+        â‚¹${totalInterest.toLocaleString("en-IN")}
       </p>
 
       <p>
         Final Total:
-        ₹${finalTotal.toLocaleString("en-IN")}
+        â‚¹${finalTotal.toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -207,9 +215,11 @@ ${formatDate(latestDueDate)}
     // LOAN BLOCK
 
     if (tx.transaction_type === "loan") {
+      const f = getLoanFinancials(tx);
+      if (f.isClosed) return;
       content += `
     <div style="margin-bottom:20px;">
-      <h3>🏦 Loan EMI</h3>
+      <h3>ðŸ¦ Loan EMI</h3>
 
       <p>
   <b
@@ -217,7 +227,7 @@ ${formatDate(latestDueDate)}
       font-size:16px;
     "
   >
-    ${tx.person_name}
+    ${escapeText(tx.person_name)}
 (${getDirection(tx)})
   </b>
 
@@ -226,17 +236,17 @@ ${formatDate(latestDueDate)}
 
       <p>
 EMI Amount:
-₹${Number(tx.emi_amount || 0).toLocaleString("en-IN")}
+â‚¹${Number(tx.emi_amount || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
 Remaining EMI:
-${Number(tx.remaining_emi || 0).toLocaleString("en-IN")}
+${f.remainingEmis}
 </p>
 
 <p>
 Completed EMI:
-${Number(tx.completed_emi || 0).toLocaleString("en-IN")}
+${f.completedEmis}
 </p>
 
 <p>
@@ -258,7 +268,7 @@ const sendDueTomorrowEmail = async (user, transactions) => {
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "📅 Payments Due Tomorrow",
+    subject: "ðŸ“… Payments Due Tomorrow",
 
     title: "Due Tomorrow Reminder",
 
@@ -272,7 +282,7 @@ const sendDueTodayEmail = async (user, transactions) => {
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "🚨 Payments Due Today",
+    subject: "ðŸš¨ Payments Due Today",
 
     title: "Payments Due Today",
 
@@ -292,7 +302,7 @@ const sendOverdueEmail = async (user, transactions) => {
       "
     >
       <b>
-        ⚠ Action Required
+        âš  Action Required
       </b>
 
       <br/><br/>
@@ -306,7 +316,7 @@ const sendOverdueEmail = async (user, transactions) => {
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "🔴 Overdue Payments Reminder",
+    subject: "ðŸ”´ Overdue Payments Reminder",
 
     title: "Overdue Payments",
 
@@ -320,7 +330,7 @@ const sendWeeklyUpcomingEmail = async (user, transactions) => {
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "📅 Upcoming Payments This Week",
+    subject: "ðŸ“… Upcoming Payments This Week",
 
     title: "Upcoming Payments (Next 7 Days)",
 
@@ -338,14 +348,14 @@ const sendInstallmentPaymentEmail = async (user, tx, installmentAmount) => {
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "💰 Installment Payment Recorded",
+    subject: "ðŸ’° Installment Payment Recorded",
 
     title: "Installment Payment Recorded",
 
     content: `
         <p>
   <b>
-    ${tx.person_name}
+    ${escapeText(tx.person_name)}
     (${getDirection(tx)})
   </b>
 </p>
@@ -357,17 +367,17 @@ const sendInstallmentPaymentEmail = async (user, tx, installmentAmount) => {
 
         <p>
           Amount Paid:
-          ₹${Number(installmentAmount).toLocaleString("en-IN")}
+          â‚¹${Number(installmentAmount).toLocaleString("en-IN")}
         </p>
 
         <p>
           Total Paid:
-          ₹${Number(tx.paid_amount).toLocaleString("en-IN")}
+          â‚¹${Number(tx.paid_amount).toLocaleString("en-IN")}
         </p>
 
         <p>
           Remaining:
-          ₹${remaining.toLocaleString("en-IN")}
+          â‚¹${remaining.toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -395,21 +405,21 @@ const sendNormalCompletedEmail = async (
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "✅ Normal Payment Completed",
+    subject: "âœ… Normal Payment Completed",
 
     title: "Normal Payment Completed",
 
     content: `
       <p>
         <b>
-          ${tx.person_name}
+          ${escapeText(tx.person_name)}
           (${getDirection(tx)})
         </b>
       </p>
 
       <p>
         Principal Amount:
-        ₹${Number(tx.principal_amount).toLocaleString("en-IN")}
+        â‚¹${Number(tx.principal_amount).toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -419,17 +429,17 @@ const sendNormalCompletedEmail = async (
 
       <p>
         Final Payment:
-        ₹${Number(finalPaymentAmount).toLocaleString("en-IN")}
+        â‚¹${Number(finalPaymentAmount).toLocaleString("en-IN")}
       </p>
 
       <p>
         Total Paid:
-        ₹${Number(tx.paid_amount).toLocaleString("en-IN")}
+        â‚¹${Number(tx.paid_amount).toLocaleString("en-IN")}
       </p>
 
       <p>
         Remaining:
-        ₹${remaining.toLocaleString("en-IN")}
+        â‚¹${remaining.toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -460,24 +470,24 @@ const sendRotationCompletedEmail = async (
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "✅ Rotation Payment Completed",
+    subject: "âœ… Rotation Payment Completed",
 
     title: "Rotation Payment Completed",
 
     content: `
         <b>
-  ${tx.person_name}
+  ${escapeText(tx.person_name)}
   (${getDirection(tx)})
 </b>
 
         <p>
           Principal:
-          ₹${Number(tx.principal_amount).toLocaleString("en-IN")}
+          â‚¹${Number(tx.principal_amount).toLocaleString("en-IN")}
         </p>
 
         <p>
           Base Interest:
-          ₹${Number(tx.base_interest).toLocaleString("en-IN")}
+          â‚¹${Number(tx.base_interest).toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -487,17 +497,17 @@ const sendRotationCompletedEmail = async (
 
         <p>
           Added Interest:
-          ₹${addedInterest.toLocaleString("en-IN")}
+          â‚¹${addedInterest.toLocaleString("en-IN")}
         </p>
 
         <p>
           Total Interest:
-          ₹${totalInterest.toLocaleString("en-IN")}
+          â‚¹${totalInterest.toLocaleString("en-IN")}
         </p>
 
         <p>
           Final Total:
-          ₹${finalTotal.toLocaleString("en-IN")}
+          â‚¹${finalTotal.toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -518,13 +528,13 @@ const sendRotationExtendedEmail = async (
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "🔄 Rotation Payment Extended",
+    subject: "ðŸ”„ Rotation Payment Extended",
 
     title: "Rotation Payment Extended",
 
     content: `
         <b>
-  ${tx.person_name}
+  ${escapeText(tx.person_name)}
   (${getDirection(tx)})
 </b>
 
@@ -540,7 +550,7 @@ const sendRotationExtendedEmail = async (
 
         <p>
           Additional Interest:
-          ₹${Number(extension.extra_interest).toLocaleString("en-IN")}
+          â‚¹${Number(extension.extra_interest).toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -550,402 +560,73 @@ const sendRotationExtendedEmail = async (
 
         <p>
           Updated Total Interest:
-          ₹${totalInterest.toLocaleString("en-IN")}
+          â‚¹${totalInterest.toLocaleString("en-IN")}
         </p>
 
         <p>
           Updated Total Amount:
-          ₹${finalTotal.toLocaleString("en-IN")}
+          â‚¹${finalTotal.toLocaleString("en-IN")}
         </p>
       `,
   });
 };
 
-const sendLoanEmiPaymentEmail = async (user, tx, emiCount, paidAmount) => {
-  return sendNotificationEmail({
-    email: user.email,
-
-    subject: "🏦 EMI Payment Recorded",
-
-    title: "EMI Payment Recorded",
-
-    content: `
-        <b>
-  ${tx.person_name}
-  (${getDirection(tx)})
-</b>
-
-        <p>
-          EMIs Paid This Time:
-          ${emiCount}
-        </p>
-
-        <p>
-          EMI Amount:
-          ₹${Number(tx.emi_amount).toLocaleString("en-IN")}
-        </p>
-
-        <p>
-          Paid This Time:
-          ₹${Number(paidAmount).toLocaleString("en-IN")}
-        </p>
-
-        <p>
-          Completed EMI:
-          ${tx.completed_emi}
-        </p>
-
-        <p>
-          Remaining EMI:
-          ${tx.remaining_emi}
-        </p>
-
-        <p>
-          Payment Date:
-          ${formatDate(new Date())}
-        </p>
-
-        <p>
-  Next Due Date:
-  ${formatDate(tx.due_date)}
-</p>
-      `,
-  });
-};
-
+const loanSummaryContent = (tx, f) => [
+  line("Person", escapeText(tx.person_name)),
+  line("Principal", money(f.principal)),
+  line("Contractual repayment", money(f.contractualRepayment)),
+  line("Scheduled repayment", money(f.scheduledRepayment)),
+  line("Monthly EMI", money(f.emiAmount)),
+  line("Completed EMIs", f.completedEmis),
+  line("Remaining EMIs", f.remainingEmis),
+  line("Cancelled EMIs", f.cancelledEmis),
+  line("EMI payments received", money(f.emiPaidAmount)),
+  line("Penalties received", money(f.penaltyPaidAmount)),
+  line("Settlement received", money(f.settlementAmount)),
+  line("Waived amount (not received)", money(f.waivedAmount)),
+  line("Actual received", money(f.actualReceived)),
+  line("Outstanding", money(f.outstandingAmount)),
+  line(f.isClosed ? "Final profit/loss" : "Projected profit/loss", money(f.isClosed ? f.finalProfitLoss : f.projectedProfitLoss))
+].join("");
 const sendLoanCreatedEmail = async (user, tx, loanMode) => {
-  const principal = Number(tx.principal_amount || 0);
-  const interest = Number(tx.base_interest || 0);
-  const totalLoan = principal + interest;
-
-  const escapeHtml = (value) =>
-    String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    })[char]);
-
-  return sendNotificationEmail({
-    email: user.email,
-
-    subject: "📋 Loan Creation Confirmation",
-
-    title: "Loan Creation Confirmation",
-
-    content: `
-      <p>
-        A loan has been successfully added to your VRinLoop account.
-      </p>
-
-      <p>
-        <b>
-          ${escapeHtml(tx.person_name)}
-          (${getDirection(tx)})
-        </b>
-      </p>
-
-      <p>
-        Loan Entry Type:
-        ${loanMode === "existing" ? "Existing Loan" : "New Loan"}
-      </p>
-
-      <hr/>
-
-      <p>
-        Principal Amount:
-        ₹${principal.toLocaleString("en-IN")}
-      </p>
-
-      <p>
-        Interest Type:
-        ${escapeHtml(tx.interest_type)}
-      </p>
-
-      <p>
-        Total Interest:
-        ₹${interest.toLocaleString("en-IN")}
-      </p>
-
-      <p>
-        Total Loan Value:
-        ₹${totalLoan.toLocaleString("en-IN")}
-      </p>
-
-      <hr/>
-
-      <p>
-        Loan Duration:
-        ${tx.loan_duration} Months
-      </p>
-
-      <p>
-        Monthly EMI:
-        ₹${Number(tx.emi_amount).toLocaleString("en-IN")}
-      </p>
-
-      <p>
-        Completed EMIs:
-        ${tx.completed_emi}
-      </p>
-
-      <p>
-        Remaining EMIs:
-        ${tx.remaining_emi}
-      </p>
-
-      <hr/>
-
-      <p>
-        Loan Start Date:
-        ${formatDate(tx.start_date)}
-      </p>
-
-      <p>
-        Next EMI Due Date:
-        ${
-          tx.status === "paid"
-            ? "Not Applicable"
-            : tx.due_date
-              ? formatDate(tx.due_date)
-              : "Not Available"
-        }
-      </p>
-
-      <p>
-        Added On:
-        ${formatDate(tx.createdAt || new Date())}
-      </p>
-
-      <p>
-        Loan Status:
-        <b style="color: green;">
-          ${tx.status === "paid" ? "Fully Paid" : "Active"}
-        </b>
-      </p>
-
-      <hr/>
-
-      <p>
-        Please review the above loan details carefully.
-        If you did not add this loan, please secure
-        your VRinLoop account immediately.
-      </p>
-    `,
-  });
+  const f = getLoanFinancials(tx);
+  return sendNotificationEmail({email:user.email, subject:"Loan Creation Confirmation", title:"Loan Creation Confirmation", content:line("Entry type",loanMode === "existing" ? "Existing loan" : "New loan") + loanSummaryContent(tx,f) + line("Next due date", f.isClosed ? "Not applicable" : formatDate(tx.due_date))});
 };
-
+const sendLoanEmiPaymentEmail = async (user, tx, emiCount, paidAmount, penaltyAmount = 0) => {
+  const f = getLoanFinancials(tx);
+  return sendNotificationEmail({email:user.email, subject:"EMI Payment Recorded", title:"EMI Payment Recorded", content:line("EMIs paid this time",emiCount)+line("EMI payment this time",money(paidAmount))+line("Penalty this time",money(penaltyAmount))+line("Total received this time",money(paidAmount+penaltyAmount))+loanSummaryContent(tx,f)+line("Next due date",formatDate(tx.due_date))});
+};
 const sendLoanCompletedEmail = async (user, tx) => {
-  const principal = Number(tx.principal_amount || 0);
-  const interest = Number(tx.base_interest || 0);
-  const totalLoan = principal + interest;
-
-  const emiHistory = [...(tx.emi_history || [])].sort(
-    (a, b) => Number(a.month_number) - Number(b.month_number)
-  );
-
-  const totalPaid = emiHistory.reduce(
-    (sum, emi) => sum + Number(emi.amount || 0),
-    0
-  );
-
-  const money = (amount) =>
-    Number(amount || 0).toLocaleString("en-IN");
-
-  const escapeHtml = (value) =>
-    String(value ?? "").replace(/[&<>"']/g, (char) => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    })[char]);
-
-  const historyRows = emiHistory.map((emi, index) => {
-    let status = "Paid";
-    let statusColor = "#15803d";
-
-    if (emi.status === "late") {
-      status = `Late (${Number(emi.late_days || 0)} days)`;
-      statusColor = "#dc2626";
-    } else if (emi.status === "advance") {
-      status = "Advance";
-      statusColor = "#2563eb";
-    }
-
-    return `
-      <tr style="background:${index % 2 === 0 ? "#ffffff" : "#f8fafc"};">
-        <td style="padding:10px;border:1px solid #ddd;">
-          ${Number(emi.month_number)}
-        </td>
-
-        <td style="padding:10px;border:1px solid #ddd;">
-          ${emi.paid_date ? formatDate(emi.paid_date) : "Not Recorded"}
-        </td>
-
-        <td style="padding:10px;border:1px solid #ddd;">
-          ₹${money(emi.amount)}
-        </td>
-
-        <td style="padding:10px;border:1px solid #ddd;color:${statusColor};">
-          ${status}
-        </td>
-      </tr>
-    `;
-  }).join("");
-
-  const historyWarning =
-    emiHistory.length !== Number(tx.completed_emi)
-      ? `<p style="color:#b45309;">
-          Note: Some EMI history records may be missing.
-          The table shows available payment records only.
-        </p>`
-      : "";
-
-  return sendNotificationEmail({
-    email: user.email,
-
-    subject: "🎉 Loan Completed - Final Loan Statement",
-
-    title: "Loan Closure Statement",
-
-    content: `
-      <div style="
-        background:#f0fdf4;
-        border:1px solid #bbf7d0;
-        border-radius:10px;
-        padding:20px;
-        text-align:center;
-      ">
-        <h2 style="color:#15803d;margin:0;">
-          ✓ Loan Successfully Closed
-        </h2>
-
-        <p>All EMIs have been completed.</p>
-      </div>
-
-      <h3>Loan Summary</h3>
-
-      <p>
-        <b>
-          ${escapeHtml(tx.person_name)}
-          (${getDirection(tx)})
-        </b>
-      </p>
-
-      <p>Principal Amount: ₹${money(principal)}</p>
-
-      <p>Total Interest: ₹${money(interest)}</p>
-
-      <p>Total Loan Value: ₹${money(totalLoan)}</p>
-
-      <p>Loan Duration: ${tx.loan_duration} Months</p>
-
-      <p>Monthly EMI: ₹${money(tx.emi_amount)}</p>
-
-      <p>
-        Completed EMIs:
-        ${tx.completed_emi}/${tx.loan_duration}
-      </p>
-
-      <p>Remaining EMIs: ${tx.remaining_emi}</p>
-
-      <p>
-        Loan Start Date:
-        ${tx.start_date ? formatDate(tx.start_date) : "Not Recorded"}
-      </p>
-
-      <hr/>
-
-      <h3>Complete EMI Payment History</h3>
-
-      ${historyWarning}
-
-      <table style="
-        width:100%;
-        border-collapse:collapse;
-        font-size:13px;
-      ">
-        <thead>
-          <tr style="background:#2563eb;color:white;">
-            <th style="padding:10px;">EMI No.</th>
-            <th style="padding:10px;">Paid Date</th>
-            <th style="padding:10px;">Amount</th>
-            <th style="padding:10px;">Status</th>
-          </tr>
-        </thead>
-
-        <tbody>
-          ${
-            historyRows ||
-            `<tr>
-              <td colspan="4" style="padding:10px;">
-                No EMI history available.
-              </td>
-            </tr>`
-          }
-
-          <tr style="background:#e8f5e9;font-weight:bold;">
-            <td colspan="2" style="padding:12px;">
-              Total Recorded EMI Payments
-            </td>
-
-            <td colspan="2" style="padding:12px;">
-              ₹${money(totalPaid)}
-            </td>
-          </tr>
-        </tbody>
-      </table>
-
-      <br/>
-
-      <div style="
-        background:#f0fdf4;
-        border:1px solid #86efac;
-        border-radius:10px;
-        padding:20px;
-        text-align:center;
-      ">
-        <p>Total Loan Value Closed</p>
-
-        <h1 style="color:#15803d;margin:5px;">
-          ₹${money(totalLoan)}
-        </h1>
-
-        <p>Remaining EMIs: ${tx.remaining_emi}</p>
-
-        <h2 style="color:#15803d;">
-          LOAN CLOSED
-        </h2>
-
-        <p>
-          Completed On:
-          ${tx.paid_date ? formatDate(tx.paid_date) : "Not Recorded"}
-        </p>
-
-        <p>No further EMI payments are pending.</p>
-      </div>
-
-      <p>
-        Thank you for using VRinLoop.
-        Please retain this email for your financial records.
-      </p>
-    `,
-  });
+  const f = getLoanFinancials(tx);
+  if (!f.isClosed) throw new Error("Loan is not closed");
+  const title = f.isSettled ? "Loan Settlement Confirmation" : "Loan Completion Confirmation";
+  const history = [...(tx.emi_history || [])].sort((a,b)=>a.month_number-b.month_number).map(e=>`<tr><td>${Number(e.month_number)}</td><td>${formatDate(e.paid_date)}</td><td>${money(e.amount)}</td><td>${money(e.penalty_amount || 0)}</td><td>${escapeText(e.status || "paid")}</td></tr>`).join("");
+  return sendNotificationEmail({email:user.email,subject:title,title,content:loanSummaryContent(tx,f)+(f.isSettled ? line("Settlement date",formatDate(f.settlementDate))+line("Reason",escapeText(f.settlementReason)) : line("Completed on",formatDate(tx.paid_date)))+`<h3>EMI payment history</h3><table border="1" cellpadding="6"><tr><th>EMI</th><th>Date</th><th>Amount</th><th>Penalty</th><th>Status</th></tr>${history}</table><p>No further EMIs are pending.</p>`});
 };
-
+const sendLoanSettlementEmail = async (user, tx) => {
+  if (!getLoanFinancials(tx).isSettled) throw new Error("Loan is not settled");
+  return sendLoanCompletedEmail(user,tx);
+};
+const ownedPayment = fn => async (user,tx,...args) => { assertOwner(user,tx); return fn(user,tx,...args); };
+const ownedReminder = fn => async (user,transactions) => {
+  if (!Array.isArray(transactions)) throw new Error("Invalid reminder records");
+  transactions.forEach(tx=>assertOwner(user,tx));
+  const active = transactions.filter(tx=>tx.status !== "paid" && !tx.loan_settlement);
+  if (!active.length) return false;
+  return fn(user,active);
+};
 module.exports = {
   sendNotificationEmail,
-  sendDueTomorrowEmail,
-  sendDueTodayEmail,
-  sendOverdueEmail,
-  sendWeeklyUpcomingEmail,
-  sendInstallmentPaymentEmail,
-  sendNormalCompletedEmail,
-  sendRotationCompletedEmail,
-  sendRotationExtendedEmail,
-  sendLoanCreatedEmail,
-  sendLoanEmiPaymentEmail,
-  sendLoanCompletedEmail,
+  sendDueTomorrowEmail: ownedReminder(sendDueTomorrowEmail),
+  sendDueTodayEmail: ownedReminder(sendDueTodayEmail),
+  sendOverdueEmail: ownedReminder(sendOverdueEmail),
+  sendWeeklyUpcomingEmail: ownedReminder(sendWeeklyUpcomingEmail),
+  sendInstallmentPaymentEmail: ownedPayment(sendInstallmentPaymentEmail),
+  sendNormalCompletedEmail: ownedPayment(sendNormalCompletedEmail),
+  sendRotationCompletedEmail: ownedPayment(sendRotationCompletedEmail),
+  sendRotationExtendedEmail: ownedPayment(sendRotationExtendedEmail),
+  sendLoanCreatedEmail: ownedPayment(sendLoanCreatedEmail),
+  sendLoanEmiPaymentEmail: ownedPayment(sendLoanEmiPaymentEmail),
+  sendLoanCompletedEmail: ownedPayment(sendLoanCompletedEmail),
+  sendLoanSettlementEmail: ownedPayment(sendLoanSettlementEmail),
 };

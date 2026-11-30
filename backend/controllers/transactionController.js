@@ -31,6 +31,7 @@ const {
   sendLoanCreatedEmail,
   sendLoanEmiPaymentEmail,
   sendLoanCompletedEmail,
+  sendLoanSettlementEmail,
 } = require(
   "../services/notificationService"
 );
@@ -74,19 +75,19 @@ if (transaction.transaction_type === "loan") {
   });
 }
 
-// ✅ Safe date
+// âœ… Safe date
 if (!new_due_date) {
   return res.status(400).json({ message: "New due date required" });
 }
 
-// ✅ Safe number conversion
+// âœ… Safe number conversion
 extra_interest = parseFloat(extra_interest);
 if (isNaN(extra_interest)) extra_interest = 0;
 
-// ✅ Safe boolean
+// âœ… Safe boolean
 interest_paid = interest_paid === true || interest_paid === "true";
 
-// ✅ Push extension safely
+// âœ… Push extension safely
 transaction.extensions.push({
   old_due_date: transaction.due_date,
   new_due_date: new Date(new_due_date),
@@ -99,11 +100,6 @@ transaction.due_date = new Date(new_due_date);
 transaction.status = "extended";
 
 await transaction.save();
-
-const user =
-  await User.findById(
-    req.user.id
-  );
 
 let totalInterest =
   Number(
@@ -140,14 +136,13 @@ const latestExtension =
     transaction.extensions.length - 1
   ];
 
-sendPaymentEmailSafely(
-  sendRotationExtendedEmail,
-  user,
-  transaction,
+sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendRotationExtendedEmail(user, transaction,
   latestExtension,
   totalInterest,
-  finalTotal
-);
+  finalTotal);
+});
 
 res.json(transaction);
   } catch (error) {
@@ -207,7 +202,7 @@ if (tx.transaction_type === "loan") {
   return;
 }
 
-      // 🔥 NORMAL (INSTALLMENT)
+      // ðŸ”¥ NORMAL (INSTALLMENT)
       if (tx.transaction_type === "normal") {
         const paid = tx.paid_amount || 0;
         const balance = tx.principal_amount - paid;
@@ -225,7 +220,7 @@ if (tx.transaction_type === "loan") {
         return;
       }
 
-      // 🔥 ROTATION / LOAN
+      // ðŸ”¥ ROTATION / LOAN
       if (isActive) {
 
         // ================= ROTATION =================
@@ -525,7 +520,10 @@ if (!updatedLoan) {
   });
 }
 
-// Settlement email notification will be added later.
+sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendLoanSettlementEmail(user, updatedLoan);
+});
 
 return res.status(200).json(updatedLoan);
 
@@ -847,19 +845,17 @@ try {
       safeCount * Number(updatedLoan.emi_amount || 0);
 
     if (updatedLoan.status === "paid") {
-      sendPaymentEmailSafely(
-        sendLoanCompletedEmail,
-        user,
-        updatedLoan
-      );
+      sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendLoanCompletedEmail(user, updatedLoan);
+});
     } else {
-      sendPaymentEmailSafely(
-        sendLoanEmiPaymentEmail,
-        user,
-        updatedLoan,
+      sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendLoanEmiPaymentEmail(user, updatedLoan,
         safeCount,
-        paidAmount
-      );
+        paidAmount, safeCount * penaltyAmount);
+});
     }
 
     res.json(updatedLoan);
@@ -909,12 +905,7 @@ exports.markAsPaid = async (req, res) => {
 
       tx.last_payment_date = new Date();
 
-      const user =
-  await User.findById(
-    req.user.id
-  );
-
-      if (tx.paid_amount >= tx.principal_amount) {
+            if (tx.paid_amount >= tx.principal_amount) {
         tx.status = "paid";
 
         tx.paid_date = new Date();
@@ -923,19 +914,17 @@ exports.markAsPaid = async (req, res) => {
       await tx.save();
 
 if (tx.status === "paid") {
-  sendPaymentEmailSafely(
-    sendNormalCompletedEmail,
-    user,
-    tx,
-    amount
-  );
+  sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendNormalCompletedEmail(user, tx,
+    amount);
+});
 } else {
-  sendPaymentEmailSafely(
-    sendInstallmentPaymentEmail,
-    user,
-    tx,
-    amount
-  );
+  sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendInstallmentPaymentEmail(user, tx,
+    amount);
+});
 }
 
 return res.json(tx);
@@ -953,7 +942,7 @@ return res.json(tx);
       }
     });
 
-    // ✅ USE SNAPSHOT FOR PAID
+    // âœ… USE SNAPSHOT FOR PAID
     if (tx.status === "paid") {
       totalInterest = tx.final_interest || totalInterest;
     }
@@ -974,7 +963,7 @@ return res.json(tx);
 
     tx.paid_date = new Date();
 
-    // 🔥 IMPORTANT SNAPSHOTS
+    // ðŸ”¥ IMPORTANT SNAPSHOTS
 
     tx.final_interest = totalInterest;
 
@@ -989,19 +978,13 @@ return res.json(tx);
 
     await tx.save();
 
-const user =
-  await User.findById(
-    req.user.id
-  );
-
 if (tx.transaction_type === "rotation") {
-  sendPaymentEmailSafely(
-    sendRotationCompletedEmail,
-    user,
-    tx,
+  sendPaymentEmailSafely(async () => {
+  const user = await User.findById(req.user.id);
+  return sendRotationCompletedEmail(user, tx,
     totalInterest,
-    finalTotal
-  );
+    finalTotal);
+});
 }
 
 return res.json(tx);
@@ -1034,11 +1017,11 @@ exports.getByPerson = async (req, res) => {
 
     let principal = 0;
     let interest = 0;
-    let incoming = 0; // ✅ ADD
-    let outgoing = 0; // ✅ ADD
+    let incoming = 0; // âœ… ADD
+    let outgoing = 0; // âœ… ADD
 
     transactions.forEach((tx) => {
-      if (tx.status === "paid") return; // 🔥 ignore paid
+      if (tx.status === "paid") return; // ðŸ”¥ ignore paid
 
       let totalInterest = tx.base_interest;
 

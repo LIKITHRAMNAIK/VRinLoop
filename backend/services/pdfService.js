@@ -1,548 +1,121 @@
-const PDFDocument = require("pdfkit");
-const fs = require("fs");
-const path = require("path");
-const { finished } = require("stream/promises");
-const { randomUUID } = require("crypto");
-const generateMonthlyStatement = async (user, transactions) => {
-  const tempDir = path.join(__dirname, "../temp");
+const PDFDocument = require('pdfkit');
+const fs = require('fs');
+const path = require('path');
+const { finished } = require('stream/promises');
+const { randomUUID } = require('crypto');
+const { getLoanFinancials } = require('../utils/loanFinancials');
+const { getLoanSummary } = require('../utils/loanSummary');
+const { toPaise, fromPaise, safeAdd } = require('../utils/money');
 
-  if (!fs.existsSync(tempDir)) {
-    fs.mkdirSync(tempDir);
+const money = n => `Rs. ${n.toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})}`;
+const date = v => v && Number.isFinite(new Date(v).getTime()) ? new Date(v).toLocaleDateString('en-GB', {timeZone:'Asia/Kolkata'}) : '-';
+const text = v => String(v ?? '-').replace(/[\x00-\x1f\x7f]/g, ' ');
+const amount = (v, name) => fromPaise(toPaise(v, name));
+const add = (a,b) => fromPaise(safeAdd(toPaise(a),toPaise(b)));
+
+function nonLoan(tx) {
+  const principal = amount(tx.principal_amount, 'principal');
+  if (tx.transaction_type === 'normal') {
+    const paid = amount(tx.paid_amount ?? 0, 'paid amount');
+    return {principal, paid, outstanding: fromPaise(Math.max(0,toPaise(principal)-toPaise(paid)))};
   }
-
-const filePath = path.join(
-  tempDir,
-  `${user._id}-${randomUUID()}-statement.pdf`
-);
-  const doc = new PDFDocument({
-    margin: 20,
-    size: "A4",
-    layout: "landscape",
-  });
-
-  const writeStream = fs.createWriteStream(filePath);
-
-doc.on("error", (error) => {
-  writeStream.destroy(error);
-});
-
-const pdfCompleted = finished(writeStream);
-
-pdfCompleted.catch(() => {});
-
-try {
-  doc.pipe(writeStream);
-
-  const totalTransactions = transactions.length;
-
-  const activeTransactions = transactions.filter(
-    (tx) => tx.status !== "paid",
-  ).length;
-
-  const paidTransactions = transactions.filter(
-    (tx) => tx.status === "paid",
-  ).length;
-
-  const loans = transactions.filter(
-    (tx) => tx.transaction_type === "loan",
-  ).length;
-
-  const normalTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "normal",
-  );
-
-  const rotationTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "rotation",
-  );
-
-  const loanTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "loan",
-  );
-
-  doc.fontSize(20);
-
-  doc.text("VRinLoop Monthly Financial Statement", {
-    align: "center",
-  });
-
-  doc.moveDown();
-
-  doc.fontSize(12);
-
-  doc.text(`Generated: ${new Date().toLocaleDateString("en-GB")}`);
-
-  doc.text(`User: ${user.name}`);
-
-  doc.moveDown();
-
-  doc.fontSize(18);
-
-  doc.text("SUMMARY", 40, 120);
-
-  const boxY = 180;
-  const boxWidth = 170;
-  const boxHeight = 100;
-  const summaryGap = 20;
-
-  const summaryCards = [
-    {
-      title: "Total Transactions",
-      value: totalTransactions,
-    },
-    {
-      title: "Active",
-      value: activeTransactions,
-    },
-    {
-      title: "Paid",
-      value: paidTransactions,
-    },
-    {
-      title: "Loans",
-      value: loans,
-    },
-  ];
-
-  summaryCards.forEach((card, index) => {
-    const x = 40 + index * (boxWidth + summaryGap);
-
-    doc.rect(x, boxY, boxWidth, boxHeight).stroke();
-
-    doc.fontSize(12);
-
-    doc.text(card.title, x + 15, boxY + 20);
-
-    doc.fontSize(28);
-
-    doc.text(String(card.value), x + 15, boxY + 50);
-  });
-
-  doc.fontSize(18);
-
-  doc.text("BREAKDOWN", 40, 350);
-
-  doc.fontSize(14);
-
-  doc.text(`Normal Payments: ${normalTransactions.length}`, 60, 400);
-
-  doc.text(`Rotation Payments: ${rotationTransactions.length}`, 60, 430);
-
-  doc.text(`Loan Accounts: ${loanTransactions.length}`, 60, 460);
-
-  doc.moveDown();
-
-  doc.addPage();
-
-  doc.fontSize(16);
-  doc.text("NORMAL PAYMENTS");
-
-  doc.moveDown();
-
-  let startX = 20;
-  let startY = doc.y;
-
-  const cardWidth = 250;
-  const cardHeight = 220;
-  const cardGap = 15;
-  let currentPage = 0;
-
-  normalTransactions.forEach((tx, index) => {
-    const cardsPerPage = 6;
-
-    const page = Math.floor(index / cardsPerPage);
-
-    const pageIndex = index % cardsPerPage;
-
-    if (page > currentPage) {
-      doc.addPage();
-
-      currentPage = page;
-
-      startY = 30;
+  const closed = tx.status === 'paid';
+  const extensions = closed ? (tx.final_extensions ?? tx.extensions ?? []) : (tx.extensions ?? []);
+  let interest = amount(tx.base_interest ?? 0, 'base interest');
+  if (closed) {
+    interest = amount(tx.final_interest, 'final interest');
+    if (amount(tx.final_total, 'final total') !== add(principal,interest)) throw new Error('Inconsistent final rotation total');
+  } else {
+    for (const ext of extensions) {
+      const extra = amount(ext.extra_interest ?? 0, 'extension interest');
+      interest = ext.interest_paid ? extra : add(interest,extra);
     }
-
-    const col = pageIndex % 3;
-
-    const row = Math.floor(pageIndex / 3);
-
-    let cardX = startX + col * (cardWidth + cardGap);
-
-    let cardY = startY + row * (cardHeight + cardGap);
-
-    doc.rect(cardX, cardY, cardWidth, cardHeight).stroke();
-
-    doc.rect(cardX, cardY, cardWidth, 25).fillAndStroke("#EAEAEA", "#000000");
-
-    doc.fillColor("black");
-
-    doc.fontSize(13);
-
-    doc.fontSize(10);
-
-    doc.text(`${tx.person_name}`, cardX + 10, cardY + 7);
-
-    const totalAmount = Number(tx.principal_amount || 0);
-
-    const paidAmount =
-      tx.status === "paid" ? totalAmount : Number(tx.paid_amount || 0);
-
-    const balanceAmount = Math.max(totalAmount - paidAmount, 0);
-
-    doc.fontSize(12);
-
-    doc.fontSize(11);
-
-    doc.text(`Stage: Original`, cardX + 10, cardY + 35);
-
-    doc.text(
-      `Principal: Rs. ${totalAmount.toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 50,
-    );
-
-    doc.text(
-      `Paid: Rs. ${paidAmount.toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 65,
-    );
-
-    doc.text(
-      `Balance: Rs. ${balanceAmount.toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 80,
-    );
-
-    doc.text(
-      `Installments: ${
-        tx.installments?.filter((i) => Number(i.amount) > 0).length || 0
-      }`,
-      cardX + 10,
-      cardY + 95,
-    );
-
-    doc.text(`Status: ${tx.status?.toUpperCase()}`, cardX + 10, cardY + 110);
-
-    doc.text(
-      `Start: ${
-        tx.start_date
-          ? new Date(tx.start_date).toLocaleDateString("en-GB")
-          : "-"
-      }`,
-      cardX + 10,
-      cardY + 125,
-    );
-
-    doc.text(
-      `Due: ${
-        tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-"
-      }`,
-      cardX + 10,
-      cardY + 140,
-    );
-
-    let paymentY = cardY + 155;
-
-    tx.installments
-      ?.filter((i) => Number(i.amount) > 0)
-      .forEach((inst, index) => {
-        doc.text(
-          `Payment ${index + 1}: Rs. ${Number(inst.amount).toLocaleString(
-            "en-IN",
-          )} (${new Date(inst.date).toLocaleDateString("en-GB")})`,
-          cardX + 10,
-          paymentY,
-        );
-
-        paymentY += 18;
-      });
-  });
-
-  doc.addPage();
-
-  doc.fontSize(16);
-  doc.text("ROTATION PAYMENTS");
-
-  doc.moveDown();
-
-  let currentRotationPage = 0;
-
-  let rotationStartX = 20;
-  let rotationStartY = doc.y;
-
-  const rotationCardWidth = 250;
-  const rotationCardHeight = 220;
-  const rotationGap = 15;
-
-  rotationTransactions.forEach((tx, index) => {
-    const cardsPerPage = 6;
-
-    const page = Math.floor(index / cardsPerPage);
-
-    const pageIndex = index % cardsPerPage;
-
-    if (page > currentRotationPage) {
-      doc.addPage();
-
-      currentRotationPage = page;
-
-      rotationStartY = 30;
-    }
-
-    const col = pageIndex % 3;
-
-    const row = Math.floor(pageIndex / 3);
-
-    const cardX = rotationStartX + col * (rotationCardWidth + rotationGap);
-
-    const cardY = rotationStartY + row * (rotationCardHeight + rotationGap);
-
-    let totalInterest = Number(tx.base_interest || 0);
-
-    tx.extensions?.forEach((ext) => {
-      if (!ext.interest_paid) {
-        totalInterest += Number(ext.extra_interest || 0);
-      }
-    });
-
-    const finalTotal = Number(tx.principal_amount || 0) + totalInterest;
-
-    doc.rect(cardX, cardY, rotationCardWidth, rotationCardHeight).stroke();
-
-    doc
-      .rect(cardX, cardY, rotationCardWidth, 25)
-      .fillAndStroke("#EAEAEA", "#000000");
-
-    doc.fillColor("black");
-
-    doc.fontSize(11);
-
-    doc.text(
-      `${tx.person_name} (${tx.type?.toUpperCase()})`,
-      cardX + 10,
-      cardY + 7,
-    );
-
-    doc.text(
-      `Principal: Rs. ${Number(tx.principal_amount).toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 35,
-    );
-
-    doc.text(
-      `Base Interest: Rs. ${Number(tx.base_interest || 0).toLocaleString(
-        "en-IN",
-      )}`,
-      cardX + 10,
-      cardY + 50,
-    );
-
-    doc.text(
-      `Total Interest: Rs. ${totalInterest.toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 65,
-    );
-
-    doc.text(
-      `Final Total: Rs. ${finalTotal.toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 80,
-    );
-
-    doc.text(
-      `Extensions: ${tx.extensions?.length || 0}`,
-      cardX + 10,
-      cardY + 95,
-    );
-
-    doc.text(`Status: ${tx.status?.toUpperCase()}`, cardX + 10, cardY + 110);
-
-    doc.text(
-      `Due: ${
-        tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-"
-      }`,
-      cardX + 10,
-      cardY + 125,
-    );
-    let extensionY = cardY + 145;
-
-    tx.extensions?.forEach((ext, extIndex) => {
-      doc.fontSize(9);
-
-      doc.text(
-        `Ext ${extIndex + 1}: Rs. ${Number(
-          ext.extra_interest || 0,
-        ).toLocaleString("en-IN")}`,
-        cardX + 10,
-        extensionY,
-      );
-
-      extensionY += 15;
-
-      doc.text(
-        ext.interest_paid ? "Interest Paid" : "Interest Not Paid",
-        cardX + 10,
-        extensionY,
-      );
-
-      extensionY += 15;
-    });
-  });
-
-  doc.addPage();
-
-  doc.fontSize(16);
-  doc.text("LOAN STATEMENTS");
-
-  doc.moveDown();
-
-  let currentLoanPage = 0;
-
-  let loanStartX = 20;
-  let loanStartY = doc.y;
-
-  const loanCardWidth = 250;
-  const loanCardHeight = 320;
-  const loanGap = 15;
-
-  loanTransactions.forEach((tx, index) => {
-    const cardsPerPage = 3;
-
-    const page = Math.floor(index / cardsPerPage);
-
-    const pageIndex = index % cardsPerPage;
-
-    if (page > currentLoanPage) {
-      doc.addPage();
-
-      currentLoanPage = page;
-
-      loanStartY = 30;
-    }
-
-    const col = pageIndex % 3;
-
-    const row = Math.floor(pageIndex / 3);
-
-    const cardX = loanStartX + col * (loanCardWidth + loanGap);
-
-    const cardY = loanStartY + row * (loanCardHeight + loanGap);
-
-    const totalLoanValue =
-      Number(tx.emi_amount || 0) * Number(tx.loan_duration || 0);
-
-    doc.rect(cardX, cardY, loanCardWidth, loanCardHeight).stroke();
-
-    doc
-      .rect(cardX, cardY, loanCardWidth, 25)
-      .fillAndStroke("#EAEAEA", "#000000");
-
-    doc.fillColor("black");
-
-    doc.fontSize(10);
-
-    doc.text(
-      `${tx.person_name} (${tx.type?.toUpperCase()})`,
-      cardX + 10,
-      cardY + 7,
-    );
-
-    doc.fontSize(9);
-
-    doc.text(
-      `Loan Amount: Rs. ${Number(tx.principal_amount || 0).toLocaleString(
-        "en-IN",
-      )}`,
-      cardX + 10,
-      cardY + 35,
-    );
-
-    doc.text(
-      `EMI Amount: Rs. ${Number(tx.emi_amount || 0).toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 50,
-    );
-
-    doc.text(
-      `Duration: ${tx.loan_duration || 0} Months`,
-      cardX + 10,
-      cardY + 65,
-    );
-
-    doc.text(`Completed EMI: ${tx.completed_emi || 0}`, cardX + 10, cardY + 80);
-
-    doc.text(`Remaining EMI: ${tx.remaining_emi || 0}`, cardX + 10, cardY + 95);
-
-    doc.text(
-      `Total Value: Rs. ${totalLoanValue.toLocaleString("en-IN")}`,
-      cardX + 10,
-      cardY + 110,
-    );
-
-    doc.text(`Status: ${tx.status?.toUpperCase()}`, cardX + 10, cardY + 125);
-
-    doc.text(
-      `Due: ${
-        tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-"
-      }`,
-      cardX + 10,
-      cardY + 140,
-    );
-
-    let emiY = cardY + 160;
-
-    tx.emi_history?.slice(0, 4).forEach((emi, emiIndex) => {
-      doc.fontSize(8);
-
-      doc.text(
-        `EMI ${emiIndex + 1}: Rs. ${Number(emi.amount || 0).toLocaleString(
-          "en-IN",
-        )}`,
-        cardX + 10,
-        emiY,
-      );
-
-      emiY += 12;
-
-      doc.text(
-        `${emi.status?.toUpperCase()} | Penalty: Rs. ${Number(
-          emi.penalty_amount || 0,
-        ).toLocaleString("en-IN")}`,
-        cardX + 10,
-        emiY,
-      );
-
-      emiY += 15;
-    });
-  });
-
-        doc.end();
-
-    await pdfCompleted;
-
-    return filePath;
-
-  } catch (error) {
-
-    doc.destroy();
-    writeStream.destroy();
-
-    await pdfCompleted.catch(() => {});
-
-    try {
-      await fs.promises.unlink(filePath);
-    } catch (cleanupError) {
-      if (cleanupError.code !== "ENOENT") {
-        console.error(
-          "Incomplete PDF Cleanup Error:",
-          cleanupError.message
-        );
+  }
+  const total = add(principal,interest);
+  return {principal, interest, extensions, paid:closed?total:0, outstanding:closed?0:total};
+}
+
+async function generateMonthlyStatement(user, transactions) {
+  const owner = String(user?._id ?? '');
+  if (!/^[a-f0-9]{24}$/i.test(owner) || !Array.isArray(transactions) || transactions.some(tx => !tx || String(tx.user?._id ?? tx.user ?? '') !== owner)) {
+    throw new Error('Monthly statement ownership validation failed');
+  }
+  const groups = ['normal','rotation','loan'];
+  if (transactions.some(tx => !groups.includes(tx.transaction_type))) throw new Error('Unsupported transaction category');
+  const summary = getLoanSummary(transactions);
+  if (!summary.isComplete) throw new Error('Monthly statement contains invalid loan records');
+  const records = transactions.map(tx => ({tx, f:tx.transaction_type === 'loan' ? getLoanFinancials(tx) : nonLoan(tx)}));
+  const tempDir = path.join(__dirname,'../temp');
+  await fs.promises.mkdir(tempDir,{recursive:true,mode:0o700});
+  const filePath = path.join(tempDir,`${owner}-${randomUUID()}-statement.pdf`);
+  const doc = new PDFDocument({size:'A4',layout:'landscape',margin:36,bufferPages:true});
+  const stream = fs.createWriteStream(filePath,{flags:'wx',mode:0o600});
+  doc.on('error', e => stream.destroy(e));
+  const completed = finished(stream);
+  completed.catch(()=>{});
+  try {
+    doc.pipe(stream);
+    const width = doc.page.width-72;
+    const line = (s, size=11, bold=false) => {
+      doc.font(bold?'Helvetica-Bold':'Helvetica').fontSize(size).fillColor('#172b46');
+      doc.text(text(s),36,doc.y,{width});
+    };
+    const ensure = h => {if(doc.y+h>doc.page.height-55) doc.addPage();};
+    const heading = s => {ensure(55); doc.moveDown(0.5); line(s,16,true); doc.moveDown(0.3);};
+    const field = (k,v) => {ensure(22); line(`${k}: ${v}`);};
+    const financial = (k,v) => field(k,money(v));
+    line('VRinLoop Monthly Financial Statement',23,true);
+    field('Generated',date(new Date())); field('User',text(user.name));
+    line('Account snapshot of all supplied records (not monthly-only cash flow).',10);
+    heading('ACCOUNT SUMMARY');
+    field('Transactions',transactions.length);
+    field('Open / closed transactions',`${transactions.filter(t=>t.status!=='paid').length} / ${transactions.filter(t=>t.status==='paid').length}`);
+    for(const group of groups) field(group.toUpperCase(),records.filter(r=>r.tx.transaction_type===group).length);
+    heading('LOAN FINANCIAL OVERVIEW');
+    field('Active / completed / settled',`${summary.activeLoans} / ${summary.completedLoans} / ${summary.settledLoans}`);
+    field('Completed / remaining / cancelled EMIs',`${summary.completedEmis} / ${summary.remainingEmis} / ${summary.cancelledEmis}`);
+    for(const [label,key] of [['Principal','principal'],['Contractual repayment','contractualRepayment'],['Scheduled repayment','scheduledRepayment'],['EMI payments','emiPaidAmount'],['Penalties received','penaltyPaidAmount'],['Settlement received','settlementAmount'],['Waived amount (not cash)','waivedAmount'],['Actual received','actualReceived'],['Outstanding','outstandingAmount'],['Realized profit/loss','realizedProfitLoss'],['Projected profit/loss','projectedProfitLoss']]) financial(label,summary[key]);
+    for(const group of groups) {
+      const selected=records.filter(r=>r.tx.transaction_type===group);
+      if(!selected.length) continue;
+      doc.addPage(); heading(`${group.toUpperCase()} STATEMENTS`);
+      for(const {tx,f} of selected) {
+        heading(`${text(tx.person_name)} | ${text(tx.type)} | ${group==='loan'?(f.isSettled?'Settled':f.isClosed?'Completed':'Active'):text(tx.status)}`);
+        field('Transaction ID',text(tx._id)); field('Start',date(tx.start_date)); field('Due',group==='loan'&&f.isClosed?'-':date(tx.status==='paid'&&group==='rotation'?(tx.final_due_date??tx.due_date):tx.due_date));
+        financial('Principal',f.principal);
+        if(group==='loan') {
+          field('Duration (months)',f.duration); financial('EMI amount',f.emiAmount);
+          field('Completed / remaining / cancelled EMIs',`${f.completedEmis} / ${f.remainingEmis} / ${f.cancelledEmis}`);
+          for(const [label,key] of [['Base interest','baseInterest'],['Contractual repayment','contractualRepayment'],['Scheduled repayment','scheduledRepayment'],['EMI payments','emiPaidAmount'],['Penalties received','penaltyPaidAmount'],['Settlement received','settlementAmount'],['Waived amount (not cash)','waivedAmount'],['Actual repayment','actualRepayment'],['Actual received','actualReceived'],['Outstanding','outstandingAmount'],['Net cash position','netCashPosition'],['Projected profit/loss','projectedProfitLoss']]) financial(label,f[key]);
+          if(f.isClosed) financial('Final profit/loss',f.finalProfitLoss);
+          if(f.isSettled) {field('Settlement date',date(f.settlementDate)); field('Settlement reason',text(f.settlementReason||'-'));}
+          heading('EMI payment history');
+          for(const emi of [...tx.emi_history].sort((a,b)=>a.month_number-b.month_number)) field(`EMI ${emi.month_number}`,`${money(emi.amount)} | Penalty ${money(emi.penalty_amount??0)} | ${text(emi.status)} | ${date(emi.paid_date)} | Late days: ${text(emi.late_days??0)}`);
+        } else {
+          if(group==='rotation') financial('Current/final interest',f.interest);
+          financial('Recorded paid amount',f.paid); financial('Outstanding',f.outstanding);
+          if(group==='normal') {
+            heading('Installment history');
+            for(const [i,inst] of (tx.installments??[]).entries()) field(`Payment ${i+1}`,`${money(amount(inst.amount,'installment'))} | ${date(inst.date)}`);
+          } else {
+            line('Historical interest payments not separately recorded are excluded.',10);
+            heading('Extension history');
+            for(const [i,ext] of f.extensions.entries()) field(`Extension ${i+1}`,`${money(amount(ext.extra_interest??0,'extension interest'))} | Prior interest ${ext.interest_paid?'paid':'not paid'} | ${date(ext.old_due_date)} to ${date(ext.new_due_date)}`);
+          }
+        }
+        doc.moveDown(0.5);
       }
     }
-
+    const pages=doc.bufferedPageRange();
+    for(let i=pages.start;i<pages.start+pages.count;i++) {
+      doc.switchToPage(i);
+      doc.font('Helvetica').fontSize(9).fillColor('#64748b').text(`VRinLoop | Confidential | Page ${i-pages.start+1} of ${pages.count}`,36,doc.page.height-30,{width,align:'center',lineBreak:false});
+    }
+    doc.end(); await completed; return filePath;
+  } catch(error) {
+    doc.destroy(); stream.destroy(); await completed.catch(()=>{});
+    await fs.promises.unlink(filePath).catch(e=>{if(e.code!=='ENOENT') console.error('Incomplete PDF cleanup failed:',e.message);});
     throw error;
   }
-};
-
-module.exports = {
-  generateMonthlyStatement,
-};
+}
+module.exports = {generateMonthlyStatement};
