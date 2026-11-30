@@ -1,5 +1,9 @@
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import {
+  createCSV,
+  getLoanExportData,
+} from "./loanExport";
 
 const downloadCSVBlob = (blob, filename) => {
   const url = window.URL.createObjectURL(blob);
@@ -27,1332 +31,422 @@ const downloadCSVBlob = (blob, filename) => {
   }
 };
 
-export const exportLoanCSV = (loans) => {
-  let csv =
-    "Name,EMI Info,Stage,Type,Amount,Penalty,Balance,Due Date,Paid Date\n";
+const buildLoanCSVRows = (loans) => {
+  const { summary, records } = getLoanExportData(loans);
 
-  loans.forEach((loan) => {
-    const paidAmount =
-      Number(loan.completed_emi || 0) * Number(loan.emi_amount || 0);
-
-    const remainingAmount =
-      Number(loan.remaining_emi || 0) * Number(loan.emi_amount || 0);
-
-    csv += `${loan.person_name},${loan.emi_amount},${loan.completed_emi},${loan.remaining_emi},${loan.loan_amount || loan.principal_amount},${paidAmount},${remainingAmount},${loan.status}\n
-
-`;
-
-    let runningBalance =
-      Number(loan.emi_amount || 0) *
-      (Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0));
-
-    (loan.loan_history || loan.emi_history || loan.emiHistory || []).forEach(
-      (history, i) => {
-        const emiAmount = Number(history.amount || loan.emi_amount || 0);
-
-        runningBalance = runningBalance - emiAmount;
-
-        if (runningBalance < 0) {
-          runningBalance = 0;
-        }
-
-        const emiDueDate = new Date(loan.start_date);
-
-        emiDueDate.setMonth(emiDueDate.getMonth() + i);
-
-        csv += `${
-          i === 0
-            ? `${loan.person_name}-${loan.principal_amount}`
-            : loan.person_name
-        },₹${loan.emi_amount} x ${String(
-          Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0) - i,
-        ).padStart(2, "0")} ${
-          Number(loan.completed_emi || 0) +
-            Number(loan.remaining_emi || 0) -
-            i ===
-          1
-            ? "Month"
-            : "Months"
-        },EMI #${i + 1},${
-          history.date &&
-          loan.due_date &&
-          new Date(history.date) < new Date(loan.due_date)
-            ? "ADVANCE PAYMENT"
-            : history.is_late
-              ? "LATE PAYMENT"
-              : history.payment_type || "PAID"
-        },${emiAmount},${history.penalty || 0},${runningBalance},${emiDueDate.toLocaleDateString(
-          "en-GB",
-        )},${
-          history.date || history.paid_date || history.payment_date
-            ? new Date(
-                history.date || history.paid_date || history.payment_date,
-              ).toLocaleDateString("en-GB")
-            : "-"
-        }\n`;
-      },
-    );
-    csv += "\n";
-  });
-
-  const blob = new Blob([csv], {
-    type: "text/csv;charset=utf-8;",
-  });
-
-  downloadCSVBlob(blob, "loan-statements.csv");
-};
-
-export const exportLoanPDF = (loans) => {
-  const doc = new jsPDF("landscape");
-
-  doc.setFontSize(18);
-  doc.text("Loan Statement Report", 14, 15);
-
-  doc.setFontSize(10);
-  doc.text(`Generated On: ${new Date().toLocaleDateString("en-GB")}`, 14, 22);
-
-  let startY = 30;
-
-  // Track all rows across all loans globally for autoTable
-  const rows = [];
-
-  loans.forEach((loan) => {
-    let runningBalance =
-      Number(loan.emi_amount || 0) *
-      (Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0));
-
-    // Append the Loan Summary row
-    rows.push([
-      `${loan.person_name}-${loan.loan_amount || loan.principal_amount}`,
-      `₹${loan.emi_amount} x ${Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0)} Months`,
-      "LOAN SUMMARY",
-      loan.status?.toUpperCase() || "ACTIVE",
-      `₹${Number(loan.emi_amount || 0) * (Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0))}`,
-      "0",
-      `₹${Number(loan.emi_amount || 0) * (Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0))}`,
-      loan.due_date ? new Date(loan.due_date).toLocaleDateString("en-GB") : "-",
-      "-",
-    ]);
-
-    // Space separator row
-    rows.push(["", "", "", "", "", "", "", "", ""]);
-
-    // Loop through individual EMI history elements
-    (loan.loan_history || loan.emi_history || loan.emiHistory || []).forEach(
-      (history, i) => {
-        const emiAmount = Number(history.amount || loan.emi_amount || 0);
-        runningBalance = runningBalance - emiAmount;
-
-        if (runningBalance < 0) {
-          runningBalance = 0;
-        }
-
-        rows.push([
-          i === 0
-            ? `${loan.person_name}-${loan.loan_amount || loan.principal_amount}`
-            : loan.person_name,
-          `₹${loan.emi_amount} x ${String(Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0) - i).padStart(2, "0")} Months`,
-          `EMI #${i + 1}`,
-          history.payment_type ||
-            (history.is_advance
-              ? "ADVANCE"
-              : history.is_late
-                ? "LATE"
-                : "PAID"),
-          emiAmount,
-          history.penalty || 0,
-          `₹${runningBalance}`,
-          (() => {
-            const emiDueDate = new Date(loan.start_date);
-            emiDueDate.setMonth(emiDueDate.getMonth() + i);
-            return emiDueDate.toLocaleDateString("en-GB");
-          })(),
-          history.date || history.paid_date || history.payment_date
-            ? new Date(
-                history.date || history.paid_date || history.payment_date,
-              ).toLocaleDateString("en-GB")
-            : "-",
-        ]);
-      },
-    );
-
-    // Final spacer for this specific loan profile loop context
-    rows.push(["", "", "", "", "", "", "", "", ""]);
-
-    // Optional: If you want specific loan header context metadata printed on page directly
-    doc.setFontSize(14);
-    doc.setTextColor(15, 23, 42);
-    doc.text(`Loan Holder: ${loan.person_name}`, 14, startY);
-
-    doc.setFontSize(10);
-    doc.text(
-      `Principal Amount: ₹${loan.loan_amount || loan.principal_amount}`,
-      14,
-      startY + 7,
-    );
-    doc.text(
-      `EMI Plan: ₹${loan.emi_amount} x ${Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0)} Months`,
-      90,
-      startY + 7,
-    );
-    doc.text(
-      `Loan Status: ${loan.status?.toUpperCase() || "ACTIVE"}`,
-      200,
-      startY + 7,
-    );
-
-    startY += 14; // Push table start position down below header texts dynamically
-  });
-
-  // Now draw the autotable containing your compiled row datasets cleanly outside loops
-  autoTable(doc, {
-    startY,
-    theme: "grid",
-    head: [
-      [
-        "Name",
-        "EMI Info",
-        "Stage",
-        "Type",
-        "Amount",
-        "Penalty",
-        "Balance",
-        "Due Date",
-        "Paid Date",
-      ],
-    ],
-    body: rows,
-    styles: {
-      fontSize: 8,
-      cellPadding: 2,
-    },
-    didParseCell: function (data) {
-      if (data.row.raw && data.row.raw[2] === "LOAN SUMMARY") {
-        data.cell.styles.fillColor = [219, 234, 254];
-        data.cell.styles.textColor = [30, 41, 59];
-        data.cell.styles.fontStyle = "bold";
-      }
-      data.cell.styles.valign = "middle";
-    },
-  });
-
-  doc.save("loan-statements.pdf");
-};
-export const exportTransactionsCSV = (transactions, type = "all") => {
-  let csv =
-    "Name,Type,Stage,Principal,Start,Due,Interest,Total,Paid,Balance,Paid Date,Installments,Status\n";
-  const normalTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "normal",
-  );
-
-  const rotationTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "rotation",
-  );
-  csv += "\n================ NORMAL PAYMENTS ================\n\n";
-
-  csv +=
-    "Name,Type,Stage,Principal,Start,Due,Interest,Total,Paid,Balance,Paid Date,Installments,Status\n";
-
-  normalTransactions.forEach((tx) => {
-    const totalAmount = Number(tx.principal_amount || 0);
-
-    const paidAmount =
-      tx.status === "paid" ? totalAmount : Number(tx.paid_amount || 0);
-
-    const balanceAmount = Math.max(totalAmount - paidAmount, 0);
-
-    const dueDate = new Date(tx.due_date);
-
-    dueDate.setHours(0, 0, 0, 0);
-
-    const today = new Date();
-
-    today.setHours(0, 0, 0, 0);
-
-    const exportStatus =
-      tx.status !== "paid" && dueDate < today
-        ? "OVERDUE"
-        : (tx.status || "PENDING").toUpperCase();
-
-    csv += `${tx.person_name} - Normal,`;
-
-    csv += `${tx.type},`;
-
-    csv += `Original,`;
-
-    csv += `${tx.principal_amount || 0},`;
-
-    csv += `${
-      tx.start_date ? new Date(tx.start_date).toLocaleDateString("en-GB") : "-"
-    },`;
-
-    csv += `${
-      tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-"
-    },`;
-
-    csv += `0,`;
-
-    csv += `${totalAmount},`;
-
-    csv += `${paidAmount},`;
-
-    csv += `${balanceAmount},`;
-
-    csv += `${
-      tx.paid_date ? new Date(tx.paid_date).toLocaleDateString("en-GB") : "-"
-    },`;
-
-    csv += `${
-      tx.installments?.filter((inst) => Number(inst.amount) > 0).length || 0
-    },`;
-
-    csv += `${exportStatus}\n`;
-
-    let runningPaid = 0;
-
-    tx.installments
-      ?.filter((inst) => Number(inst.amount) > 0)
-      .forEach((inst, i) => {
-        runningPaid += Number(inst.amount);
-
-        csv += `,,Payment ${i + 1},,,,,,`;
-
-        csv += `${inst.amount},`;
-
-        csv += `${Math.max(totalAmount - runningPaid, 0)},`;
-
-        csv += `${
-          inst.date ? new Date(inst.date).toLocaleDateString("en-GB") : "-"
-        },`;
-
-        csv += `₹${inst.amount},`;
-
-        csv += `${runningPaid >= totalAmount ? "PAID" : "PARTIAL"}\n`;
-      });
-
-    csv += "\n";
-  });
-
-  csv += "\n=============== ROTATION PAYMENTS ===============\n\n";
-
-  csv +=
-    "Name,Type,Stage,Principal,Start,Due,Extended Date,Interest,Total,Paid,Balance,Paid Date,Status\n";
-
-  rotationTransactions.forEach((tx) => {
-    let totalInterest = Number(tx.base_interest || 0);
-
-    tx.extensions?.forEach((ext) => {
-      if (ext.interest_paid) {
-        totalInterest = Number(ext.extra_interest || 0);
-      } else {
-        totalInterest += Number(ext.extra_interest || 0);
-      }
-    });
-
-    const totalAmount = Number(tx.principal_amount || 0) + totalInterest;
-
-    const paidAmount =
-      tx.status === "paid" ? totalAmount : Number(tx.paid_amount || 0);
-
-    const balanceAmount = Math.max(totalAmount - paidAmount, 0);
-
-    const latestExtension =
-      tx.extensions?.length > 0
-        ? tx.extensions[tx.extensions.length - 1]
-        : null;
-
-    const extendedDate = latestExtension?.new_due_date
-      ? new Date(latestExtension.new_due_date).toLocaleDateString("en-GB")
-      : "-";
-
-    const dueDate = new Date(tx.due_date);
-
-    dueDate.setHours(0, 0, 0, 0);
-
-    const today = new Date();
-
-    today.setHours(0, 0, 0, 0);
-
-    const exportStatus =
-      tx.status !== "paid" && tx.status !== "extended" && dueDate < today
-        ? "OVERDUE"
-        : (tx.status || "PENDING").toUpperCase();
-
-    csv += `${tx.person_name} - Rotation,`;
-
-    csv += `${tx.type},`;
-
-    csv += `Original,`;
-
-    csv += `${tx.principal_amount || 0},`;
-
-    csv += `${
-      tx.start_date ? new Date(tx.start_date).toLocaleDateString("en-GB") : "-"
-    },`;
-
-    csv += `${
-      tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-"
-    },`;
-
-    csv += `${extendedDate},`;
-
-    csv += `${totalInterest},`;
-
-    csv += `${totalAmount},`;
-
-    csv += `${paidAmount},`;
-
-    csv += `${balanceAmount},`;
-
-    csv += `${
-      tx.paid_date ? new Date(tx.paid_date).toLocaleDateString("en-GB") : "-"
-    },`;
-
-    csv += `${exportStatus}\n`;
-
-    tx.extensions?.forEach((ext, i) => {
-      csv += `,,Extension ${i + 1},,,,,`;
-
-      csv += `${
-        ext.new_due_date
-          ? new Date(ext.new_due_date).toLocaleDateString("en-GB")
-          : "-"
-      },`;
-
-      csv += `${ext.extra_interest || 0},`;
-
-      csv += `${
-        Number(tx.principal_amount || 0) +
-        Number(tx.base_interest || 0) +
-        tx.extensions
-          .slice(0, i + 1)
-          .reduce((sum, ex) => sum + Number(ex.extra_interest || 0), 0)
-      },,,,`;
-
-      csv += `${ext.interest_paid ? "INTEREST PAID" : "INTEREST PENDING"}\n`;
-    });
-
-    csv += "\n";
-  });
-
-  const blob = new Blob([csv], {
-    type: "text/csv;charset=utf-8;",
-  });
-
-  downloadCSVBlob(blob, `${type}-transactions.csv`);
-};
-
-export const exportTransactionsPDF = (transactions, type = "all") => {
-  const doc = new jsPDF("landscape");
-
-  const normalTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "normal",
-  );
-
-  const rotationTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "rotation",
-  );
-
-  const rows = [];
-
-  rows.push([
-    "NORMAL PAYMENTS",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-  ]);
-
-  rows.push([
-    "Name",
-    "Type",
-    "Stage",
-    "Principal",
-    "Start",
-    "Due",
-    "Interest",
-    "Total",
-    "Paid",
-    "Balance",
-    "Paid Date",
-    "Installments",
-    "Status",
-  ]);
-
-  normalTransactions.forEach((tx) => {
-    const totalAmount = Number(tx.principal_amount || 0);
-
-    const paidAmount =
-      tx.status === "paid" ? totalAmount : Number(tx.paid_amount || 0);
-
-    const balanceAmount = Math.max(totalAmount - paidAmount, 0);
-
-    const dueDate = new Date(tx.due_date);
-
-    dueDate.setHours(0, 0, 0, 0);
-
-    const today = new Date();
-
-    today.setHours(0, 0, 0, 0);
-
-    const exportStatus =
-      tx.status !== "paid" && dueDate < today
-        ? "OVERDUE"
-        : (tx.status || "PENDING").toUpperCase();
-
-    rows.push([
-      `${tx.person_name} (${tx.type?.toUpperCase()})`,
-
-      tx.type,
-
-      "Original",
-
-      tx.principal_amount || 0,
-
-      tx.start_date ? new Date(tx.start_date).toLocaleDateString("en-GB") : "-",
-
-      tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-",
-
-      0,
-
-      totalAmount,
-
-      paidAmount,
-
-      balanceAmount,
-
-      tx.paid_date ? new Date(tx.paid_date).toLocaleDateString("en-GB") : "-",
-
-      tx.installments?.filter((inst) => Number(inst.amount) > 0).length || 0,
-
-      exportStatus,
-    ]);
-
-    let runningPaid = 0;
-
-    tx.installments
-      ?.filter((inst) => Number(inst.amount) > 0)
-      .forEach((inst, i) => {
-        runningPaid += Number(inst.amount);
-
-        rows.push([
-          "",
-
-          "",
-
-          `Payment ${i + 1}`,
-
-          "",
-
-          "",
-
-          "",
-
-          "",
-
-          "",
-
-          inst.amount,
-
-          Math.max(totalAmount - runningPaid, 0),
-
-          inst.date ? new Date(inst.date).toLocaleDateString("en-GB") : "-",
-
-          `₹${inst.amount}`,
-
-          runningPaid >= totalAmount ? "PAID" : "PARTIAL",
-        ]);
-      });
-
-    rows.push(["", "", "", "", "", "", "", "", "", "", "", "", ""]);
-  });
-
-  rows.push([
-    "ROTATION PAYMENTS",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-  ]);
-
-  rows.push([
-    "Name",
-    "Type",
-    "Stage",
-    "Principal",
-    "Start",
-    "Due",
-    "Extended Date",
-    "Interest",
-    "Total",
-    "Paid",
-    "Balance",
-    "Paid Date",
-    "Status",
-  ]);
-
-  rotationTransactions.forEach((tx) => {
-    let totalInterest = Number(tx.base_interest || 0);
-
-    tx.extensions?.forEach((ext) => {
-      if (ext.interest_paid) {
-        totalInterest = Number(ext.extra_interest || 0);
-      } else {
-        totalInterest += Number(ext.extra_interest || 0);
-      }
-    });
-
-    const totalAmount = Number(tx.principal_amount || 0) + totalInterest;
-
-    const paidAmount =
-      tx.status === "paid" ? totalAmount : Number(tx.paid_amount || 0);
-
-    const balanceAmount = Math.max(totalAmount - paidAmount, 0);
-
-    const latestExtension =
-      tx.extensions?.length > 0
-        ? tx.extensions[tx.extensions.length - 1]
-        : null;
-
-    const extendedDate = latestExtension?.new_due_date
-      ? new Date(latestExtension.new_due_date).toLocaleDateString("en-GB")
-      : "-";
-
-    const dueDate = new Date(tx.due_date);
-
-    dueDate.setHours(0, 0, 0, 0);
-
-    const today = new Date();
-
-    today.setHours(0, 0, 0, 0);
-
-    const exportStatus =
-      tx.status !== "paid" && tx.status !== "extended" && dueDate < today
-        ? "OVERDUE"
-        : (tx.status || "PENDING").toUpperCase();
-
-    rows.push([
-      `${tx.person_name} (${tx.type?.toUpperCase()})`,
-
-      tx.type,
-
-      "Original",
-
-      tx.principal_amount || 0,
-
-      tx.start_date ? new Date(tx.start_date).toLocaleDateString("en-GB") : "-",
-
-      tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-",
-
-      extendedDate,
-
-      totalInterest,
-
-      totalAmount,
-
-      paidAmount,
-
-      balanceAmount,
-
-      tx.paid_date ? new Date(tx.paid_date).toLocaleDateString("en-GB") : "-",
-
-      exportStatus,
-    ]);
-
-    tx.extensions?.forEach((ext, i) => {
-      rows.push([
-        "",
-
-        "",
-
-        `Extension ${i + 1}`,
-
-        "",
-
-        "",
-
-        "",
-
-        ext.new_due_date
-          ? new Date(ext.new_due_date).toLocaleDateString("en-GB")
-          : "-",
-
-        ext.extra_interest || 0,
-
-        Number(tx.principal_amount || 0) +
-          Number(tx.base_interest || 0) +
-          tx.extensions
-            .slice(0, i + 1)
-            .reduce((sum, ex) => sum + Number(ex.extra_interest || 0), 0),
-
-        "",
-
-        "",
-
-        "",
-
-        ext.interest_paid ? "INTEREST PAID" : "INTEREST PENDING",
-      ]);
-    });
-
-    rows.push(["", "", "", "", "", "", "", "", "", "", "", "", ""]);
-  });
-
-  autoTable(doc, {
-    startY: 20,
-
-    head: [],
-
-    body: rows,
-
-    styles: {
-      fontSize: 8,
-      cellPadding: 2,
-      overflow: "linebreak",
-    },
-
-    columnStyles: {
-      0: { cellWidth: 55 },
-      1: { cellWidth: 18 },
-      2: { cellWidth: 20 },
-      3: { cellWidth: 22 },
-      4: { cellWidth: 22 },
-      5: { cellWidth: 22 },
-      6: { cellWidth: 18 },
-      7: { cellWidth: 22 },
-      8: { cellWidth: 18 },
-      9: { cellWidth: 20 },
-      10: { cellWidth: 25 },
-      11: { cellWidth: 25 },
-      12: { cellWidth: 20 },
-    },
-
-    didParseCell: function (data) {
-      if (
-        data.row.raw &&
-        (data.row.raw[0] === "NORMAL PAYMENTS" ||
-          data.row.raw[0] === "ROTATION PAYMENTS")
-      ) {
-        data.cell.styles.fillColor = [15, 23, 42];
-
-        data.cell.styles.textColor = [255, 255, 255];
-
-        data.cell.styles.fontStyle = "bold";
-      }
-
-      if (data.row.raw && data.row.raw[2] === "LOAN SUMMARY") {
-        data.cell.styles.fillColor = [219, 234, 254];
-
-        data.cell.styles.textColor = [30, 41, 59];
-
-        data.cell.styles.fontStyle = "bold";
-      }
-
-      data.cell.styles.valign = "middle";
-
-      if (data.column.index === 3 && data.cell.raw) {
-        const value = String(data.cell.raw).toUpperCase();
-
-        if (value.includes("PAID")) {
-          data.cell.styles.textColor = [22, 163, 74];
-        }
-
-        if (value.includes("ADVANCE")) {
-          data.cell.styles.textColor = [37, 99, 235];
-        }
-
-        if (value.includes("LATE")) {
-          data.cell.styles.textColor = [220, 38, 38];
-        }
-      }
-    },
-  });
-
-  doc.save(`${type}-transactions.pdf`);
-};
-export const exportProfileCSV = (stats) => {
   const rows = [
-    ["MMS FINANCIAL REPORT"],
-
+    ["VRinLoop Loan Statement Report"],
+    ["Generated On", new Date().toLocaleDateString("en-GB")],
+    ["Currency", "INR"],
     [],
-
+    ["PORTFOLIO SUMMARY"],
     ["Metric", "Value"],
-
-    ["Total Users", stats.users],
-
-    ["Transactions", stats.transactions],
-
-    ["Active Incoming", stats.incoming],
-
-    ["Active Outgoing", stats.outgoing],
-
-    ["Paid Incoming", stats.paidIncoming],
-
-    ["Paid Outgoing", stats.paidOutgoing],
-
-    ["Net Profit", stats.totalProfit],
-
-    ["Overdue Cases", stats.overdue],
-
-    ["Total Loans", stats.totalLoans],
-
-    ["Pending Loans", stats.pendingLoans],
-
-    ["Completed Loans", stats.completedLoans],
-
-    ["Recovery Rate", `${stats.recoveryRate}%`],
-
-    ["Loan Success Rate", `${stats.loanSuccessRate}%`],
+    ["Total Loans", summary.totalLoans],
+    ["Active Loans", summary.activeLoans],
+    ["Completed Loans", summary.completedLoans],
+    ["Settled Loans", summary.settledLoans],
+    ["Principal", summary.principal],
+    ["Scheduled Repayment", summary.scheduledRepayment],
+    ["Completed EMIs", summary.completedEmis],
+    ["Remaining EMIs", summary.remainingEmis],
+    ["Cancelled EMIs", summary.cancelledEmis],
+    ["EMI Receipts", summary.emiPaidAmount],
+    ["Penalty Receipts", summary.penaltyPaidAmount],
+    ["Settlement Receipts", summary.settlementAmount],
+    ["Waived Amount", summary.waivedAmount],
+    ["Actual Total Received", summary.actualReceived],
+    ["Outstanding Balance", summary.outstandingAmount],
+    ["Net Cash Position", summary.netCashPosition],
+    ["Realized Profit/Loss", summary.realizedProfitLoss],
+    ["Projected Profit/Loss", summary.projectedProfitLoss],
+    [],
   ];
 
-  const csvContent = rows.map((row) => row.join(",")).join("\n");
-
-  const blob = new Blob([csvContent], {
-    type: "text/csv;charset=utf-8;",
-  });
-
-  downloadCSVBlob(blob, "MMS-Financial-Analytics.csv");
-};
-
-export const exportProfilePDF = ({
-  users = 0,
-  transactions = [],
-  incoming = 0,
-  outgoing = 0,
-  netIncoming = 0,
-  netOutgoing = 0,
-  overdue = 0,
-  loans = [],
-}) => {
-  const doc = new jsPDF("landscape");
-
-  const today = new Date().toLocaleDateString("en-GB");
-
-  // ================= PAGE 1 =================
-
-  doc.setFillColor(37, 99, 235);
-
-  doc.roundedRect(12, 10, 270, 26, 6, 6, "F");
-
-  doc.setTextColor(255, 255, 255);
-
-  doc.setFontSize(22);
-
-  doc.text("VRinLoop Financial Analytics Report", 18, 26);
-
-  doc.setFontSize(10);
-
-  doc.text(`Generated: ${today}`, 230, 27);
-
-  const totalLoans = loans.length;
-
-  const completedLoans = loans.filter((loan) => loan.status === "paid").length;
-
-  const pendingLoans = loans.filter((loan) => loan.status !== "paid").length;
-
-  const stats = [
-    ["Total Users", users],
-    ["Transactions", transactions.length],
-    ["Active Incoming", `₹${Number(incoming).toLocaleString("en-IN")}`],
-    ["Active Outgoing", `₹${Number(outgoing).toLocaleString("en-IN")}`],
-
-    ["Paid Incoming", `₹${Number(netIncoming).toLocaleString("en-IN")}`],
-    ["Paid Outgoing", `₹${Number(netOutgoing).toLocaleString("en-IN")}`],
-
-    ["Overdue Cases", overdue],
-    [
-      "Net Profit",
-      `₹${Number(netIncoming - netOutgoing).toLocaleString("en-IN")}`,
-    ],
-
-    ["Total Loans", totalLoans],
-
-    ["Loan Status", `Pending: ${pendingLoans}\nCompleted: ${completedLoans}`],
-  ];
-
-  let x = 14;
-  let y = 50;
-
-  stats.forEach((item, index) => {
-    const colors = [
-      [59, 130, 246],
-      [124, 58, 237],
-      [34, 197, 94],
-      [239, 68, 68],
-      [16, 185, 129],
-      [245, 158, 11],
-      [220, 38, 38],
-      [14, 165, 233],
-      [99, 102, 241],
-      [15, 23, 42],
-    ];
-
-    const color = colors[index % colors.length];
-
-    doc.setFillColor(color[0], color[1], color[2]);
-
-    doc.roundedRect(x, y, 48, 32, 4, 4, "F");
-
-    doc.setTextColor(255, 255, 255);
-
-    doc.setFontSize(9);
-
-    doc.text(item[0], x + 4, y + 9);
-
-    doc.setFontSize(14);
-
-    const valueLines = String(item[1]).split("\n");
-
-    valueLines.forEach((line, i) => {
-      doc.text(line, x + 4, y + 22 + i * 7);
-    });
-
-    x += 54;
-
-    if (x > 230) {
-      x = 14;
-      y += 42;
-    }
-  });
-
-  // ================= PAGE 2 =================
-
-  doc.addPage();
-
-  const normalTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "normal",
-  );
-
-  const normalRows = [];
-
-  normalRows.push([
-    "NORMAL PAYMENTS",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-  ]);
-
-  normalRows.push([
-    "Name",
-    "Type",
-    "Stage",
-    "Principal",
-    "Start",
-    "Due",
-    "Interest",
-    "Total",
-    "Paid",
-    "Balance",
-    "Paid Date",
-    "Installments",
-    "Status",
-  ]);
-
-  normalTransactions.forEach((tx) => {
-    const totalAmount = Number(tx.principal_amount || 0);
-
-    const paidAmount =
-      tx.status === "paid" ? totalAmount : Number(tx.paid_amount || 0);
-
-    const balanceAmount = Math.max(totalAmount - paidAmount, 0);
-
-    normalRows.push([
-      `${tx.person_name} (${tx.type?.toUpperCase()})`,
-
-      tx.type,
-
-      "Original",
-
-      tx.principal_amount || 0,
-
-      tx.start_date ? new Date(tx.start_date).toLocaleDateString("en-GB") : "-",
-
-      tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-",
-
-      0,
-
-      totalAmount,
-
-      paidAmount,
-
-      balanceAmount,
-
-      tx.paid_date ? new Date(tx.paid_date).toLocaleDateString("en-GB") : "-",
-
-      tx.installments?.length || 0,
-
-      tx.status?.toUpperCase(),
-    ]);
-
-    let runningPaid = 0;
-
-    tx.installments
-      ?.filter((inst) => Number(inst.amount) > 0)
-      .forEach((inst, i) => {
-        runningPaid += Number(inst.amount);
-
-        normalRows.push([
-          "",
-          "",
-          `Payment ${i + 1}`,
-          "",
-          "",
-          "",
-          "",
-          "",
-          inst.amount,
-
-          Math.max(totalAmount - runningPaid, 0),
-
-          inst.date ? new Date(inst.date).toLocaleDateString("en-GB") : "-",
-
-          `₹${Number(inst.amount).toLocaleString("en-IN")}`,
-
-          runningPaid >= totalAmount ? "PAID" : "PARTIAL",
-        ]);
-      });
-
-    normalRows.push(["", "", "", "", "", "", "", "", "", "", "", "", ""]);
-  });
-
-  doc.setFillColor(15, 23, 42);
-
-  doc.roundedRect(10, 10, 277, 12, 2, 2, "F");
-
-  doc.setTextColor(255, 255, 255);
-
-  doc.setFontSize(16);
-
-  doc.text("NORMAL PAYMENTS", 16, 18);
-
-  autoTable(doc, {
-    startY: 28,
-
-    body: normalRows,
-
-    styles: {
-      fontSize: 8,
-    },
-
-    headStyles: {
-      fillColor: [37, 99, 235],
-      textColor: [255, 255, 255],
-      fontStyle: "bold",
-    },
-  });
-
-  // ================= PAGE 3 =================
-
-  doc.addPage();
-
-  const rotationTransactions = transactions.filter(
-    (tx) => tx.transaction_type === "rotation",
-  );
-
-  const rotationRows = [];
-
-  rotationRows.push([
-    "ROTATION PAYMENTS",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-    "",
-  ]);
-
-  rotationRows.push([
-    "Name",
-    "Type",
-    "Stage",
-    "Principal",
-    "Start",
-    "Due",
-    "Extended Date",
-    "Interest",
-    "Total",
-    "Paid",
-    "Balance",
-    "Paid Date",
-    "Status",
-  ]);
-
-  rotationTransactions.forEach((tx) => {
-    let totalInterest = Number(tx.base_interest || 0);
-
-    tx.extensions?.forEach((ext) => {
-      totalInterest += Number(ext.extra_interest || 0);
-    });
-
-    const totalAmount = Number(tx.principal_amount || 0) + totalInterest;
-
-    const latestExtension =
-      tx.extensions?.length > 0
-        ? tx.extensions[tx.extensions.length - 1]
-        : null;
-
-    rotationRows.push([
-      `${tx.person_name} (${tx.type?.toUpperCase()})`,
-
-      tx.type,
-
-      "Original",
-
-      tx.principal_amount || 0,
-
-      tx.start_date ? new Date(tx.start_date).toLocaleDateString("en-GB") : "-",
-
-      tx.due_date ? new Date(tx.due_date).toLocaleDateString("en-GB") : "-",
-
-      latestExtension?.new_due_date
-        ? new Date(latestExtension.new_due_date).toLocaleDateString("en-GB")
-        : "-",
-
-      totalInterest,
-
-      totalAmount,
-
-      tx.paid_amount || 0,
-
-      totalAmount - Number(tx.paid_amount || 0),
-
-      tx.paid_date ? new Date(tx.paid_date).toLocaleDateString("en-GB") : "-",
-
-      tx.status?.toUpperCase(),
-    ]);
-
-    tx.extensions?.forEach((ext, i) => {
-      rotationRows.push([
-        "",
-        "",
-        `Extension ${i + 1}`,
-        "",
-        "",
-        "",
-
-        ext.new_due_date
-          ? new Date(ext.new_due_date).toLocaleDateString("en-GB")
-          : "-",
-
-        ext.extra_interest || 0,
-
-        "",
-        "",
-        "",
-        "",
-
-        ext.interest_paid ? "INTEREST PAID" : "INTEREST PENDING",
+  records.forEach((loan) => {
+    rows.push(
+      ["LOAN DETAILS"],
+      ["Transaction ID", loan.transactionId],
+      ["Name", loan.personName],
+      ["Status", loan.status],
+      ["Principal", loan.principal],
+      ["Original Interest", loan.interest],
+      ["Contractual Repayment", loan.contractualRepayment],
+      ["Scheduled Repayment", loan.scheduledRepayment],
+      ["Original Duration", loan.duration],
+      ["Monthly EMI", loan.emiAmount],
+      ["Start Date", loan.startDate],
+      ["Next Due Date", loan.dueDate],
+      ["Completed EMIs", loan.completedEmis],
+      ["Remaining EMIs", loan.remainingEmis],
+      ["Cancelled EMIs", loan.cancelledEmis],
+      ["EMI Receipts", loan.emiPaidAmount],
+      ["Penalty Receipts", loan.penaltyPaidAmount],
+      ["Settlement Amount", loan.settlementAmount],
+      ["Waived Amount", loan.waivedAmount],
+      ["Actual Total Received", loan.actualReceived],
+      ["Outstanding Balance", loan.outstandingAmount],
+      ["Net Cash Position", loan.netCashPosition],
+      ["Final Profit/Loss", loan.finalProfitLoss],
+      ["Projected Profit/Loss", loan.projectedProfitLoss],
+      [],
+      ["EMI PAYMENT HISTORY"],
+      ["EMI No.", "Amount", "Penalty", "Paid Date", "Status", "Late Days"]
+    );
+
+    loan.history.forEach((emi) => {
+      rows.push([
+        emi.monthNumber,
+        emi.amount,
+        emi.penaltyAmount,
+        emi.paidDate,
+        emi.status,
+        emi.lateDays,
       ]);
     });
 
-    rotationRows.push(["", "", "", "", "", "", "", "", "", "", "", "", ""]);
+    if (loan.isSettled) {
+      rows.push(
+        [],
+        ["SETTLEMENT RECORD"],
+        ["Settlement Date", loan.settlementDate],
+        ["Amount Received", loan.settlementAmount],
+        ["Waived Amount", loan.waivedAmount],
+        ["Cancelled EMIs", loan.cancelledEmis],
+        ["Reason", loan.settlementReason],
+        ["Outstanding Balance", loan.outstandingAmount]
+      );
+    }
+
+    rows.push([], []);
   });
 
-  doc.setFillColor(124, 58, 237);
+    return rows;
+};
 
-  doc.roundedRect(10, 10, 277, 12, 2, 2, "F");
+export const exportLoanCSV = (
+  loans,
+  filename = "loan-statements.csv"
+) => {
+  const rows = buildLoanCSVRows(loans);
 
-  doc.setTextColor(255, 255, 255);
+  const blob = new Blob(
+    ["\uFEFF", createCSV(rows)],
+    { type: "text/csv;charset=utf-8;" }
+  );
 
-  doc.setFontSize(16);
+  downloadCSVBlob(blob, filename);
+};
 
-  doc.text("ROTATION PAYMENTS", 16, 18);
-
-  autoTable(doc, {
-    startY: 28,
-
-    body: rotationRows,
-
-    styles: {
-      fontSize: 8,
-    },
-
-    headStyles: {
-      fillColor: [124, 58, 237],
-      textColor: [255, 255, 255],
-      fontStyle: "bold",
-    },
-  });
-
-  // ================= PAGE 4 =================
-
-  doc.addPage();
+export const exportLoanPDF = (
+  loans,
+  filename = "loan-statements.pdf"
+) => {
+  const doc = new jsPDF("landscape");
 
   exportLoanPDFToDocument(doc, loans);
 
-  doc.save("VRinLoop-Full-Financial-Report.pdf");
+  addReportPageNumbers(doc);
+  doc.save(filename);
+};
+
+// Shared rows for CSV and PDF. History rows are details, not additional totals.
+export const getGeneralExportSections = (transactions, type = "all") => {
+  if (!Array.isArray(transactions) || !["all", "normal", "rotation", "loan"].includes(type)) throw new Error("Invalid export input");
+  const selected = transactions.filter(tx => type === "all" || tx.transaction_type === type);
+  if (selected.some(tx => !["normal", "rotation", "loan"].includes(tx.transaction_type))) throw new Error("Unknown transaction category");
+  const loans = selected.filter(tx => tx.transaction_type === "loan");
+  const date = value => value ? new Date(value).toLocaleDateString("en-GB") : "-";
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const sections = [];
+  const paise = value => {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value * 100)) || Math.round(value * 100) / 100 !== value) throw new Error("Invalid payment history amount");
+    return Math.round(value * 100);
+  };
+  for (const category of ["normal", "rotation"]) {
+    if (type !== "all" && type !== category) continue;
+    const normal = category === "normal";
+    const columns = normal
+      ? ["Name", "Type", "Stage", "Principal", "Start", "Due", "Interest", "Total", "Paid", "Balance", "Paid Date", "Installments", "Status"]
+      : ["Name", "Type", "Stage", "Principal", "Start", "Due", "Extended Date", "Interest", "Total", "Paid", "Balance", "Paid Date", "Status"];
+    const rows = [];
+    for (const tx of selected.filter(tx => tx.transaction_type === category)) {
+      const { paid, outstanding } = getProfileNonLoanAmounts(tx);
+      const principal = tx.principal_amount;
+      const closed = tx.status === "paid";
+      const due = !normal && closed ? tx.final_due_date || tx.due_date : tx.due_date;
+      const dueDay = new Date(due); dueDay.setHours(0, 0, 0, 0);
+      const status = !closed && due && dueDay < today ? "OVERDUE" : tx.status.toUpperCase();
+      const name = `${tx.person_name} - ${normal ? "Normal" : "Rotation"}`;
+      if (normal) {
+        const installments = (tx.installments || []).filter(inst => paise(inst.amount) > 0);
+        rows.push([name, tx.type, "Summary", principal, date(tx.start_date), date(due), 0, principal, paid, outstanding, date(tx.paid_date), installments.length, status]);
+        let running = 0;
+        installments.forEach((inst, i) => {
+          running += paise(inst.amount);
+          if (!Number.isSafeInteger(running)) throw new Error("Payment history exceeds safe range");
+          rows.push(["", "", `Payment ${i + 1}`, "", "", "", "", "", inst.amount, Math.max(paise(principal) - running, 0) / 100, date(inst.date), "", running >= paise(principal) ? "PAID" : "PARTIAL"]);
+        });
+      } else {
+        const extensions = closed ? tx.final_extensions || tx.extensions || [] : tx.extensions || [];
+        const total = closed ? paid : outstanding;
+        const interest = closed ? tx.final_interest : (paise(total) - paise(principal)) / 100;
+        rows.push([name, tx.type, "Summary", principal, date(tx.start_date), date(due), date(extensions[extensions.length - 1]?.new_due_date), interest, total, paid, outstanding, date(tx.paid_date), status]);
+        let running = paise(tx.base_interest ?? 0);
+        extensions.forEach((ext, i) => {
+          const extra = paise(ext.extra_interest ?? 0);
+          running = ext.interest_paid === true ? extra : running + extra;
+          const extensionTotal = paise(principal) + running;
+          if (!Number.isSafeInteger(extensionTotal)) throw new Error("Extension history exceeds safe range");
+          rows.push(["", "", `Extension ${i + 1}`, "", "", "", date(ext.new_due_date), extra / 100, extensionTotal / 100, "", "", "", ext.interest_paid === true ? "INTEREST PAID" : "INTEREST PENDING"]);
+        });
+      }
+    }
+    sections.push({ title: normal ? "NORMAL PAYMENTS" : "ROTATION PAYMENTS", columns, rows });
+  }
+  return { sections, loans };
+};
+const generalExportNote = "INR. Summary rows show recorded payments; history rows are details, not additional totals. Historical rotation interest payments without recorded amounts are excluded.";
+export const exportTransactionsCSV = (transactions, type = "all", filename = `${type}-transactions.csv`) => {
+  const { sections, loans } = getGeneralExportSections(transactions, type);
+  if (type === "loan") return exportLoanCSV(loans, filename);
+  const rows = [[generalExportNote]];
+  sections.forEach(section => rows.push([], [section.title], section.columns, ...section.rows));
+  if (loans.length) rows.push([], ...buildLoanCSVRows(loans));
+  downloadCSVBlob(new Blob(["\uFEFF", createCSV(rows)], {type: "text/csv;charset=utf-8;"}), filename);
+};
+export const exportTransactionsPDF = (transactions, type = "all", filename = `${type}-transactions.pdf`) => {
+  const { sections, loans } = getGeneralExportSections(transactions, type);
+  if (type === "loan") return exportLoanPDF(loans, filename);
+  if (loans.length) getLoanExportData(loans);
+  const doc = new jsPDF("landscape");
+  doc.setFontSize(16);
+  doc.text("VRinLoop Transaction Report", 14, 18);
+  doc.setFontSize(9);
+  doc.text(doc.splitTextToSize(generalExportNote, 265), 14, 25);
+  sections.forEach((section, i) => {
+    let y = i === 0 ? 36 : doc.lastAutoTable.finalY + 6;
+    if (y + 25 > doc.internal.pageSize.getHeight() - 14) { doc.addPage(); y = 14; }
+    autoTable(doc, {
+      startY: y, theme: "grid", margin: {top:14,bottom:14,left:14,right:14},
+      head: [[{content:section.title,colSpan:13}], section.columns],
+      body: section.rows.length ? section.rows : [[{content:"No records",colSpan:13}]],
+      styles:{fontSize:8,cellPadding:1.5,overflow:"linebreak"},
+      headStyles:{fillColor:[36,48,65]}, rowPageBreak:"avoid",
+    });
+  });
+  if (loans.length) { doc.addPage(); exportLoanPDFToDocument(doc, loans); }
+  addReportPageNumbers(doc);
+  doc.save(filename);
+};
+export const getProfileNonLoanAmounts = (tx) => {
+  const money = (value) => {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || !Number.isSafeInteger(Math.round(value * 100)) || Math.round(value * 100) / 100 !== value) throw new Error("Invalid financial amount");
+    return Math.round(value * 100);
+  };
+  const principal = money(tx.principal_amount);
+  if (!["incoming", "outgoing"].includes(tx.type)) throw new Error("Invalid transaction direction");
+  if (!["pending", "paid", "extended", "overdue"].includes(tx.status)) throw new Error("Invalid transaction status");
+  if (tx.transaction_type === "normal") {
+    const paid = money(tx.paid_amount ?? 0);
+    if (tx.status === "paid" && paid < principal) throw new Error("Incomplete normal payment record");
+    return { paid: paid / 100, outstanding: Math.max(0, principal - paid) / 100 };
+  }
+  if (tx.transaction_type !== "rotation") throw new Error("Unknown transaction type");
+  let interest = money(tx.base_interest ?? 0);
+  for (const ext of tx.extensions || []) {
+    const extra = money(ext.extra_interest ?? 0);
+    interest = ext.interest_paid === true ? extra : interest + extra;
+  }
+  const total = principal + interest;
+  if (!Number.isSafeInteger(total)) throw new Error("Financial amount exceeds safe range");
+  if (tx.status === "paid") {
+    if (tx.final_total == null || tx.final_total === 0) throw new Error("Missing completed rotation snapshot");
+    const final = money(tx.final_total);
+    if (final !== principal + money(tx.final_interest)) throw new Error("Inconsistent rotation snapshot");
+    return { paid: final / 100, outstanding: 0 };
+  }
+  return { paid: 0, outstanding: total / 100 };
+};
+
+const profileReportRows = ({ stats, transactions }) => {
+  if (!stats.financialSummaryComplete || !Array.isArray(transactions) || transactions.length !== stats.transactions) throw new Error("Financial records are incomplete");
+  const loans = transactions.filter(tx => tx.transaction_type === "loan");
+  getLoanExportData(loans);
+  const summary = [
+    ["Total users", stats.users], ["Transactions", stats.transactions],
+    ["Outstanding incoming", stats.incoming], ["Outstanding outgoing", stats.outgoing],
+    ["Recorded incoming", stats.paidIncoming], ["Recorded outgoing", stats.paidOutgoing],
+    ["Net outstanding balance", stats.activeBalance], ["Recorded net cash position", stats.totalProfit],
+    ["Overdue or paid late", stats.overdue], ["Total loans", stats.totalLoans],
+    ["Active loans", stats.pendingLoans], ["Completed loans", stats.completedLoans], ["Settled loans", stats.settledLoans],
+  ];
+  if (summary.some(([,value]) => !Number.isFinite(value))) throw new Error("Invalid report totals");
+  const details = transactions.filter(tx => tx.transaction_type !== "loan").map(tx => {
+    const amounts = getProfileNonLoanAmounts(tx);
+    return [tx.person_name, tx.transaction_type, tx.type, tx.status, tx.principal_amount, amounts.paid, amounts.outstanding];
+  });
+  return { summary, details, loans };
+};
+const profileColumns = ["Name", "Category", "Direction", "Status", "Principal (INR)", "Recorded payment (INR)", "Outstanding (INR)"];
+const profileNote = "Recorded amounts exclude separately unrecorded historical rotation interest and non-loan initial cash flows. Net cash position is not total profit or a bank balance.";
+
+export const exportProfileCSV = (input) => {
+  const { summary, details, loans } = profileReportRows(input);
+  const rows = [["VRinLoop Financial Report"], ["Currency", "INR"], ["Generated", new Date().toLocaleDateString("en-GB")], [profileNote], [], ["Metric", "Value"], ...summary, [], profileColumns, ...details, [], ...buildLoanCSVRows(loans)];
+  downloadCSVBlob(new Blob(["\uFEFF", createCSV(rows)], {type: "text/csv;charset=utf-8;"}), "VRinLoop-Financial-Report.csv");
+};
+
+// Compact PDF-only layout helpers. CSV and financial calculations are unchanged.
+const pairMetrics = (rows) => {
+  const result = [];
+  for (let i = 0; i < rows.length; i += 2) {
+    result.push([...rows[i], ...(rows[i + 1] || ["", ""])]);
+  }
+  return result;
+};
+const addReportPageNumbers = (doc) => {
+  const count = doc.getNumberOfPages();
+  for (let page = 1; page <= count; page += 1) {
+    doc.setPage(page);
+    doc.setFontSize(8);
+    doc.setTextColor(90, 100, 115);
+    doc.text(`VRinLoop | Page ${page} of ${count}`, doc.internal.pageSize.getWidth() - 14,
+      doc.internal.pageSize.getHeight() - 6, { align: "right" });
+  }
+};
+
+export const exportProfilePDF = (input) => {
+  const { summary, details, loans } = profileReportRows(input);
+  const doc = new jsPDF("landscape");
+  doc.setFontSize(20);
+  doc.text("VRinLoop Financial Report", 14, 20);
+  doc.setFontSize(10);
+  doc.text(`Currency: INR | Generated: ${new Date().toLocaleDateString("en-GB")}`, 14, 28);
+  doc.text(doc.splitTextToSize(profileNote, 265), 14, 35);
+  const options = {theme: "grid", margin: {left:14,right:14,top:14,bottom:14}, headStyles: {fillColor:[36,48,65]}, styles:{fontSize:9,overflow:"linebreak"}};
+  const fmt = value => value.toLocaleString("en-IN", {maximumFractionDigits:2});
+  autoTable(doc, {...options, startY:48, head:[["Metric", "Value", "Metric", "Value"]], body:pairMetrics(summary.map(([label,value])=>[label,fmt(value)])), styles:{...options.styles,cellPadding:1.5}});
+  autoTable(doc, {...options, startY:doc.lastAutoTable.finalY + 6, head:[profileColumns], body:details.map(row=>row.map(value=>typeof value === "number" ? fmt(value) : value))});
+  if (loans.length) { doc.addPage(); exportLoanPDFToDocument(doc, loans); }
+  addReportPageNumbers(doc);
+  doc.save("VRinLoop-Financial-Report.pdf");
 };
 
 const exportLoanPDFToDocument = (doc, loans) => {
-  doc.setFillColor(20, 184, 166);
+  const { summary, records } = getLoanExportData(loans);
+  const money = (value) => value == null
+    ? "Not applicable"
+    : `Rs. ${value.toLocaleString("en-IN", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
 
-  doc.roundedRect(10, 10, 277, 12, 2, 2, "F");
-
-  doc.setTextColor(255, 255, 255);
-
-  doc.setFontSize(16);
-
-  doc.text("LOAN STATEMENTS", 16, 18);
-
-  doc.setTextColor(0, 0, 0);
-
-  doc.setFontSize(10);
-
-  doc.text(`Generated On: ${new Date().toLocaleDateString("en-GB")}`, 14, 22);
-
-  let startY = 40;
-
-  const rows = [];
-
-  loans.forEach((loan) => {
-    doc.setFontSize(14);
-
-    doc.setTextColor(15, 23, 42);
-
-    doc.text(`Loan Holder: ${loan.person_name}`, 14, startY);
-
-    doc.setFontSize(10);
-
-    doc.text(
-      `Principal Amount: ₹${loan.loan_amount || loan.principal_amount}`,
-      14,
-      startY + 7,
-    );
-
-    doc.text(
-      `EMI Plan: ₹${loan.emi_amount} x ${
-        Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0)
-      } Months`,
-      90,
-      startY + 7,
-    );
-
-    doc.text(`Loan Status: ${loan.status?.toUpperCase()}`, 200, startY + 7);
-
-    startY += 14;
-
-    let runningBalance =
-      Number(loan.emi_amount || 0) *
-      (Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0));
-
-    rows.push([
-      `${loan.person_name}-${loan.loan_amount || loan.principal_amount}`,
-
-      `₹${loan.emi_amount} x ${Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0)} Months`,
-
-      "LOAN SUMMARY",
-
-      loan.status?.toUpperCase(),
-
-      `₹${runningBalance}`,
-
-      "0",
-
-      `₹${runningBalance}`,
-
-      loan.due_date ? new Date(loan.due_date).toLocaleDateString("en-GB") : "-",
-
-      "-",
-    ]);
-
-    rows.push(["", "", "", "", "", "", "", "", ""]);
-
-    (loan.loan_history || loan.emi_history || []).forEach((history, i) => {
-      const emiAmount = Number(history.amount || loan.emi_amount || 0);
-
-      runningBalance -= emiAmount;
-
-      rows.push([
-        loan.person_name,
-
-        `₹${loan.emi_amount} x ${String(
-          Number(loan.completed_emi || 0) + Number(loan.remaining_emi || 0) - i,
-        ).padStart(2, "0")} Months`,
-
-        `EMI #${i + 1}`,
-
-        history.payment_type || "PAID",
-
-        emiAmount,
-
-        history.penalty || 0,
-
-        `₹${runningBalance}`,
-
-        (() => {
-          const emiDueDate = new Date(loan.start_date);
-
-          emiDueDate.setMonth(emiDueDate.getMonth() + i);
-
-          return emiDueDate.toLocaleDateString("en-GB");
-        })(),
-
-        history.date || history.paid_date || history.payment_date
-          ? new Date(
-              history.date || history.paid_date || history.payment_date,
-            ).toLocaleDateString("en-GB")
-          : "-",
-      ]);
+  const table = (title, body, startY, color = [36, 48, 65], paired = true) => {
+    autoTable(doc, {
+      startY,
+      theme: "grid",
+      margin: { top: 14, bottom: 14, left: 14, right: 14 },
+      head: [[{ content: title, colSpan: paired ? 4 : 2 }]],
+      body: paired ? pairMetrics(body) : body,
+      columnStyles: paired ? {0:{cellWidth:54},1:{cellWidth:80.5},2:{cellWidth:54},3:{cellWidth:80.5}} : {0:{cellWidth:60},1:{cellWidth:209}},
+      rowPageBreak: "avoid",
+      styles: { fontSize: 9, cellPadding: 1.4, overflow: "linebreak" },
+      headStyles: { fillColor: color, textColor: [255, 255, 255] },
     });
-  });
+  };
+  const nextY = () => {
+    const y = doc.lastAutoTable.finalY + 5;
+    if (y + 24 > doc.internal.pageSize.getHeight() - 14) {
+      doc.addPage();
+      return 14;
+    }
+    return y;
+  };
+  const heading = (title) => {
+    doc.setTextColor(15, 23, 42);
+    doc.setFontSize(18);
+    doc.text(title, 14, 18);
+  };
+  heading("VRinLoop Loan Statement Report");
+  doc.setFontSize(10);
+  doc.text(`Generated: ${new Date().toLocaleDateString("en-GB")}`, 14, 26);
+  table("Portfolio Summary", [
+    ["Total Loans", summary.totalLoans],
+    ["Active Loans", summary.activeLoans],
+    ["Completed Loans", summary.completedLoans],
+    ["Settled Loans", summary.settledLoans],
+    ["Total Principal", money(summary.principal)],
+    ["Contractual Repayment", money(summary.contractualRepayment)],
+    ["Scheduled Repayment", money(summary.scheduledRepayment)],
+    ["Completed EMIs", summary.completedEmis],
+    ["Remaining EMIs", summary.remainingEmis],
+    ["Cancelled EMIs", summary.cancelledEmis],
+    ["EMI Receipts", money(summary.emiPaidAmount)],
+    ["Penalty Receipts", money(summary.penaltyPaidAmount)],
+    ["Settlement Receipts", money(summary.settlementAmount)],
+    ["Waived Amount", money(summary.waivedAmount)],
+    ["Actual Total Received", money(summary.actualReceived)],
+    ["Outstanding Balance", money(summary.outstandingAmount)],
+    ["Net Cash Position", money(summary.netCashPosition)],
+    ["Realized Profit/Loss", money(summary.realizedProfitLoss)],
+    ["Projected Profit/Loss", money(summary.projectedProfitLoss)],
+  ], 34);
 
-  autoTable(doc, {
-    startY,
-
-    head: [
-      [
-        "Name",
-        "EMI Info",
-        "Stage",
-        "Type",
-        "Amount",
-        "Penalty",
-        "Balance",
-        "Due Date",
-        "Paid Date",
-      ],
-    ],
-
-    body: rows,
-
-    styles: {
-      fontSize: 8,
-    },
-    headStyles: {
-      fillColor: [20, 184, 166],
-      textColor: [255, 255, 255],
-      fontStyle: "bold",
-    },
+  records.forEach((loan) => {
+    const startY = nextY();
+    // Keep the account identifier and first rows together; long histories may continue.
+    const accountY = startY + 65 > doc.internal.pageSize.getHeight() - 14
+      ? (doc.addPage(), 14) : startY;
+    table(`Loan Account Statement | ${loan.personName} | ${loan.transactionId}`, [
+      ["Name", loan.personName],
+      ["Transaction ID", loan.transactionId],
+      ["Status", loan.status],
+      ["Principal", money(loan.principal)],
+      ["Original Interest", money(loan.interest)],
+      ["Contractual Repayment", money(loan.contractualRepayment)],
+      ["Scheduled Repayment", money(loan.scheduledRepayment)],
+      ["Original Duration", `${loan.duration} Months`],
+      ["Monthly EMI", money(loan.emiAmount)],
+      ["Start Date", loan.startDate],
+      ["Next Due Date", loan.dueDate || "Not applicable"],
+      ["Completed EMIs", loan.completedEmis],
+      ["Remaining EMIs", loan.remainingEmis],
+      ["Cancelled EMIs", loan.cancelledEmis],
+    ], accountY);
+    table(`Financial Summary | ${loan.transactionId}`, [
+      ["EMI Receipts", money(loan.emiPaidAmount)],
+      ["Penalty Receipts", money(loan.penaltyPaidAmount)],
+      ["Settlement Received", money(loan.settlementAmount)],
+      ["Waived Amount", money(loan.waivedAmount)],
+      ["Actual Total Received", money(loan.actualReceived)],
+      ["Outstanding Balance", money(loan.outstandingAmount)],
+      ["Net Cash Position", money(loan.netCashPosition)],
+      ["Final Profit/Loss", money(loan.finalProfitLoss)],
+      ["Projected Profit/Loss", money(loan.projectedProfitLoss)],
+    ], nextY());
+    if (loan.isSettled) {
+      table(`Settlement Record | ${loan.transactionId}`, [
+        ["Settlement Date", loan.settlementDate],
+        ["Amount Received", money(loan.settlementAmount)],
+        ["Waived Amount", money(loan.waivedAmount)],
+        ["Cancelled EMIs", loan.cancelledEmis],
+        ["Reason", loan.settlementReason || "Not provided"],
+        ["Outstanding Balance", money(loan.outstandingAmount)],
+        ["Status", "Settled - No further EMI payments"],
+      ], nextY(), [36, 48, 65], false);
+    }
+    autoTable(doc, {
+      startY: nextY(),
+      theme: "grid",
+      margin: { top: 14, bottom: 14, left: 14, right: 14 },
+      head: [[{content: `EMI History | ${loan.personName} | ${loan.transactionId}`, colSpan: 6}], ["EMI No.", "Amount", "Penalty", "Paid Date", "Status", "Late Days"]],
+      body: loan.history.length ? loan.history.map((emi) => [
+        emi.monthNumber, money(emi.amount), money(emi.penaltyAmount),
+        emi.paidDate, String(emi.status || "").toUpperCase(), emi.lateDays,
+      ]) : [["-", "-", "-", "-", "No EMI payments recorded", "-"]],
+      rowPageBreak: "avoid",
+      styles: { fontSize: 9, cellPadding: 1.4, overflow: "linebreak" },
+      headStyles: { fillColor: [36, 48, 65], textColor: [255, 255, 255] },
+    });
   });
 };

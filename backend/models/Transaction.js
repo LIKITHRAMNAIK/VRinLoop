@@ -27,6 +27,62 @@ const extensionSchema = new mongoose.Schema({
   },
 });
 
+const loanSettlementSchema = new mongoose.Schema(
+  {
+    amount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    outstanding_before: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    waived_amount: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    cancelled_emis: {
+      type: Number,
+      required: true,
+      min: 1,
+      validate: Number.isSafeInteger,
+    },
+
+    previous_emi_paid: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    previous_penalty_paid: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    closed_at: {
+      type: Date,
+      required: true,
+    },
+
+    reason: {
+      type: String,
+      trim: true,
+      maxlength: 500,
+      default: "",
+    },
+  },
+  {
+    _id: false,
+  },
+);
+
 const transactionSchema = new mongoose.Schema(
   {
     final_interest: {
@@ -168,6 +224,11 @@ const transactionSchema = new mongoose.Schema(
     },
 
     extensions: [extensionSchema],
+
+        loan_settlement: {
+      type: loanSettlementSchema,
+      default: undefined,
+    },
 
     remaining_emi: {
       type: Number,

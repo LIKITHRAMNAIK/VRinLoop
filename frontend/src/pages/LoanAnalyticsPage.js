@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import Charts from "../components/Charts";
 import API from "../services/api";
+import { getLoanSummary } from "../utils/loanSummary";
+import LoanFinancialSummary from "../components/LoanFinancialSummary";
 import {
   getToken,
   getSessionId,
@@ -87,24 +89,26 @@ const error = currentResult?.error || "";
       ? loanData
       : loanData.filter((loan) => loan._id === selectedLoan);
 
-  let totalLoanEmisPaid = 0;
+  let summary = null;
 
-  let totalPendingEmis = 0;
+try {
+  summary = getLoanSummary(filteredLoans);
+} catch {
+  summary = null;
+}
 
-  let totalLateEmis = 0;
+const summaryComplete = summary?.isComplete === true;
 
-  let totalAdvanceEmis = 0;
+const totalLoanEmisPaid = summary?.completedEmis ?? 0;
+const totalPendingEmis = summary?.remainingEmis ?? 0;
+const totalCancelledEmis = summary?.cancelledEmis ?? 0;
 
-  let totalLoanPenalty = 0;
+let totalLateEmis = 0;
+let totalAdvanceEmis = 0;
 
-  loanData.forEach((tx) => {
-    totalLoanEmisPaid += tx.completed_emi || 0;
-
-    totalPendingEmis += tx.remaining_emi || 0;
-
+if (summaryComplete) {
+  filteredLoans.forEach((tx) => {
     tx.emi_history?.forEach((emi) => {
-      totalLoanPenalty += emi.penalty_amount || 0;
-
       if (emi.status === "late") {
         totalLateEmis++;
       }
@@ -114,6 +118,7 @@ const error = currentResult?.error || "";
       }
     });
   });
+}
 
   if (!isCurrentSession(sessionToken, sessionId)) {
   return null;
@@ -330,18 +335,29 @@ const error = currentResult?.error || "";
           ))}
         </select>
       </div>
-      <Charts
-        loanData={filteredLoans.map((loan) => ({
-          ...loan,
+      {!summaryComplete && (
+  <div className="loan-financial-warning" role="alert">
+    Loan analytics are unavailable until all
+    selected loan records are verified.
+  </div>
+)}
 
-          originalIndex: loanData.findIndex((l) => l._id === loan._id) + 1,
-        }))}
-        totalLoanEmisPaid={totalLoanEmisPaid}
-        totalPendingEmis={totalPendingEmis}
-        totalLateEmis={totalLateEmis}
-        totalAdvanceEmis={totalAdvanceEmis}
-        totalLoanPenalty={totalLoanPenalty}
-      />
+<LoanFinancialSummary summary={summary} />
+
+{summaryComplete && (
+  <Charts
+    loanData={filteredLoans.map((loan) => ({
+      ...loan,
+      originalIndex:
+        loanData.findIndex((l) => l._id === loan._id) + 1,
+    }))}
+    totalLoanEmisPaid={totalLoanEmisPaid}
+    totalPendingEmis={totalPendingEmis}
+    totalCancelledEmis={totalCancelledEmis}
+    totalLateEmis={totalLateEmis}
+    totalAdvanceEmis={totalAdvanceEmis}
+  />
+)}
     </div>
   );
 }

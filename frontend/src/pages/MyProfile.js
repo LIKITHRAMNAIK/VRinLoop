@@ -3,10 +3,11 @@ import API from "../services/api";
 import { useNavigate } from "react-router-dom";
 import usePrivateImage from "../utils/usePrivateImage";
 import { formatCurrency } from "../utils/format";
-import {
-  exportProfilePDF,
-  exportProfileCSV,
-} from "../utils/exportTransactions";
+import LoanFinancialSummary from "../components/LoanFinancialSummary";
+import { getLoanSummary } from "../utils/loanSummary";
+
+import { getProfileNonLoanAmounts, exportProfileCSV, exportProfilePDF } from "../utils/exportTransactions";
+
 import authAPI from "../services/authApi";
 
 import {
@@ -17,26 +18,16 @@ import {
   isCurrentSession,
   updateSessionUser,
 } from "../utils/session";
-import CountUp from "react-countup";
 
+import "../styles/myProfile.css";
 import AddTransaction from "../components/AddTransaction";
-
-import {
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-  Tooltip,
-  LineChart,
-  Line,
-  CartesianGrid,
-  AreaChart,
-  Area,
-} from "recharts";
 
 
 function MyProfile() {
   const navigate = useNavigate();
-  const [allTransactions, setAllTransactions] = useState([]);
+
+  const [loanSummary, setLoanSummary] = useState(null);
+const [loanSummaryError, setLoanSummaryError] = useState(false);
 
 const [user] = useState(getSessionUser);
 
@@ -216,52 +207,12 @@ const selectedImagePreview =
     }
   };
 
-  const monthlyData = [
-    {
-      month: "Jan",
-      incoming: 45000,
-      outgoing: 12000,
-      profit: 33000,
-    },
-
-    {
-      month: "Feb",
-      incoming: 52000,
-      outgoing: 18000,
-      profit: 34000,
-    },
-
-    {
-      month: "Mar",
-      incoming: 61000,
-      outgoing: 22000,
-      profit: 39000,
-    },
-
-    {
-      month: "Apr",
-      incoming: 48000,
-      outgoing: 16000,
-      profit: 32000,
-    },
-
-    {
-      month: "May",
-      incoming: 75000,
-      outgoing: 25000,
-      profit: 50000,
-    },
-
-    {
-      month: "Jun",
-      incoming: 90000,
-      outgoing: 30000,
-      profit: 60000,
-    },
-  ];
-  const [showExportPopup, setShowExportPopup] = useState(false);
+  const [reportTransactions, setReportTransactions] = useState([]);
+  const [dataState, setDataState] = useState("loading");
 
   const [stats, setStats] = useState({
+    settledLoans: 0,
+financialSummaryComplete: false,
     recentActivities: [],
 
     users: 0,
@@ -306,8 +257,21 @@ const selectedImagePreview =
         }
 
         const data = res.data;
-        setAllTransactions(data);
+        if (!Array.isArray(data)) throw new Error("Invalid transactions response");
 
+
+let validatedLoanSummary = null;
+
+try {
+  validatedLoanSummary = getLoanSummary(data);
+  setLoanSummary(validatedLoanSummary);
+  setLoanSummaryError(false);
+} catch {
+  setLoanSummary(null);
+  setLoanSummaryError(true);
+}
+
+        let nonLoanComplete = true;
         const usersSet = new Set();
 
         const activities = [];
@@ -324,7 +288,7 @@ const selectedImagePreview =
         let pendingLoans = 0;
         let completedLoans = 0;
 
-        const riskyUsers = {};
+        const riskyUsers = Object.create(null);
 
         const today = new Date();
 
@@ -334,11 +298,12 @@ const selectedImagePreview =
           usersSet.add(tx.person_name);
 
           activities.push({
+            id: tx._id,
             name: tx.person_name,
 
             type: tx.transaction_type,
 
-            status: tx.status,
+            status: tx.loan_settlement ? "settled" : tx.status,
 
             amount: tx.principal_amount,
 
@@ -351,74 +316,23 @@ const selectedImagePreview =
 
           // ================= LOANS =================
 
-          if (tx.transaction_type === "loan") {
-            totalLoans++;
+if (tx.transaction_type === "loan") {
+  // Loan totals are calculated separately
+  // using the validated loan summary.
+}
 
-            if (tx.status === "paid") {
-              completedLoans++;
-            } else {
-              pendingLoans++;
-            }
-
-            const remainingLoan =
-              (tx.remaining_emi || 0) * (tx.emi_amount || 0);
-
-            if (tx.status !== "paid") {
-              outgoing += remainingLoan;
-            }
-
-            if (tx.status === "paid") {
-              paidOutgoing += tx.completed_emi * tx.emi_amount;
-            }
-          }
-
-          // ================= NORMAL =================
-          else if (tx.transaction_type === "normal") {
-            const paid = tx.paid_amount || 0;
-
-            const remaining = tx.principal_amount - paid;
-
-            if (tx.status !== "paid") {
+          else {
+            try {
+              const { paid, outstanding } = getProfileNonLoanAmounts(tx);
               if (tx.type === "incoming") {
-                incoming += remaining;
-              } else {
-                outgoing += remaining;
-              }
-            }
-
-            if (paid > 0) {
-              if (tx.type === "incoming") {
+                incoming += outstanding;
                 paidIncoming += paid;
               } else {
+                outgoing += outstanding;
                 paidOutgoing += paid;
               }
-            }
-          }
-
-          // ================= ROTATION =================
-          else {
-            let interest = tx.base_interest || 0;
-
-            tx.extensions?.forEach((ext) => {
-              interest += ext.extra_interest || 0;
-            });
-
-            const total = tx.principal_amount + interest;
-
-            if (tx.status !== "paid") {
-              if (tx.type === "incoming") {
-                incoming += total;
-              } else {
-                outgoing += total;
-              }
-            }
-
-            if (tx.status === "paid") {
-              if (tx.type === "incoming") {
-                paidIncoming += total;
-              } else {
-                paidOutgoing += total;
-              }
+            } catch {
+              nonLoanComplete = false;
             }
           }
 
@@ -457,10 +371,30 @@ const selectedImagePreview =
         });
 
         // ================= FINAL STATE =================
+        const loanComplete = validatedLoanSummary?.isComplete === true;
+const financialSummaryComplete = loanComplete && nonLoanComplete;
 
-        const activeBalance = incoming - outgoing;
+const settledLoans = loanComplete
+  ? validatedLoanSummary.settledLoans
+  : null;
 
-        const totalProfit = paidIncoming - paidOutgoing;
+if (loanComplete) {
+  incoming += validatedLoanSummary.outstandingAmount;
+  paidIncoming += validatedLoanSummary.actualReceived;
+  paidOutgoing += validatedLoanSummary.principal;
+
+  totalLoans = validatedLoanSummary.totalLoans;
+  pendingLoans = validatedLoanSummary.activeLoans;
+  completedLoans = validatedLoanSummary.completedLoans;
+}
+
+        incoming = Math.round(incoming * 100) / 100;
+        outgoing = Math.round(outgoing * 100) / 100;
+        paidIncoming = Math.round(paidIncoming * 100) / 100;
+        paidOutgoing = Math.round(paidOutgoing * 100) / 100;
+        const activeBalance = Math.round((incoming - outgoing) * 100) / 100;
+
+        const totalProfit = Math.round((paidIncoming - paidOutgoing) * 100) / 100;
 
         const recoveryRate =
           data.length > 0
@@ -495,6 +429,8 @@ const selectedImagePreview =
           pendingLoans,
 
           completedLoans,
+          settledLoans,
+financialSummaryComplete,
 
           riskyUsers,
           totalProfit,
@@ -507,6 +443,8 @@ const selectedImagePreview =
 
           loanSuccessRate,
         });
+        setReportTransactions(data);
+        setDataState("ready");
       })
 
             .catch(() => {
@@ -517,6 +455,7 @@ const selectedImagePreview =
           return;
         }
 
+        setDataState("error");
         console.error("Failed to load profile transactions");
       });
 
@@ -526,2024 +465,108 @@ const selectedImagePreview =
 if (!isCurrentSession(sessionToken, sessionId)) {
   return null;
 }
+const displayFinancialAmount = (amount) =>
+  dataState === "ready" && stats.financialSummaryComplete && Number.isFinite(amount)
+    ? formatCurrency(amount)
+    : "Unavailable";
 
+const displayLoanCount = (count) =>
+  dataState === "ready" && loanSummary?.isComplete === true
+    ? count
+    : "Unavailable";
+  const ready = dataState === "ready";
+  const count = (value) => ready ? value : "Unavailable";
+  const edit = () => {
+    setProfileForm({ name: user?.name || "", email: user?.email || "", phone: user?.phone || "" });
+    setProfileImage(null);
+    setOtp("");
+    setShowEditProfile(true);
+  };
+  const canExport = ready && stats.financialSummaryComplete;
+  const downloadReport = (format) => {
+    if (!canExport || !isCurrentSession(sessionToken, sessionId)) return;
+    try {
+      const input = { stats, transactions: reportTransactions };
+      if (format === "pdf") exportProfilePDF(input);
+      else exportProfileCSV(input);
+    } catch {
+      if (isCurrentSession(sessionToken, sessionId)) alert("Unable to generate a verified financial report.");
+    }
+  };
+  const metrics = [
+    ["Total users", count(stats.users)],
+    ["Transactions", count(stats.transactions)],
+    ["Outstanding incoming", displayFinancialAmount(stats.incoming)],
+    ["Outstanding outgoing", displayFinancialAmount(stats.outgoing)],
+    ["Recorded incoming", displayFinancialAmount(stats.paidIncoming)],
+    ["Recorded outgoing", displayFinancialAmount(stats.paidOutgoing)],
+    ["Net outstanding balance", displayFinancialAmount(stats.activeBalance)],
+    ["Recorded net cash position", displayFinancialAmount(stats.totalProfit)],
+    ["Overdue or paid late", count(stats.overdue)],
+    ["Records without overdue flags", ready && stats.transactions ? `${stats.recoveryRate}%` : "Unavailable"],
+  ];
   return (
-    <div
-      style={{
-        padding: "30px 30px 30px 95px",
-        minHeight: "100vh",
-        background: "linear-gradient(135deg,#eef2ff,#f8fafc)",
-        fontFamily: "Arial",
-        overflowX: "hidden",
-        boxSizing: "border-box",
-        width: "100%",
-        maxWidth: "100vw",
-      }}
-    >
-      {/* TOP BAR */}
-
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          marginBottom: 30,
-          flexWrap: "wrap",
-          gap: 15,
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-            flexWrap: "wrap",
-          }}
-        >
-          <button
-            onClick={() => navigate("/")}
-            style={{
-              background: "linear-gradient(135deg,#22c55e,#16a34a)",
-              color: "white",
-              border: "none",
-              padding: "12px 22px",
-              borderRadius: 14,
-              cursor: "pointer",
-              fontWeight: "bold",
-              fontSize: 15,
-              boxShadow: "0 8px 18px rgba(34,197,94,0.25)",
-            }}
-          >
-            ⬅ Dashboard
-          </button>
-
-          <button
-            onClick={() => navigate("/users")}
-            style={{
-              background: "linear-gradient(135deg,#4f46e5,#7c3aed)",
-              color: "white",
-              border: "none",
-              padding: "12px 22px",
-              borderRadius: 14,
-              cursor: "pointer",
-              fontWeight: "bold",
-              fontSize: 15,
-              boxShadow: "0 8px 18px rgba(124,58,237,0.25)",
-            }}
-          >
-            👥 User Profiles
-          </button>
+    <main className="mp-page">
+      <header className="mp-heading">
+        <div><h1>My Profile</h1><p>Manage your account and financial portfolio.</p></div>
+        <div className="mp-actions">
+          <button onClick={() => navigate("/")}>Dashboard</button>
+          <button onClick={() => navigate("/users")}>User Profiles</button>
+          <button className="mp-primary" onClick={() => setOpenForm(true)}>+ Add Transaction</button>
         </div>
-        <button
-          onClick={() => setOpenForm(true)}
-          style={{
-            background: "linear-gradient(135deg,#f59e0b,#ea580c)",
-            color: "white",
-            border: "none",
-            padding: "12px 22px",
-            borderRadius: 14,
-            cursor: "pointer",
-            fontWeight: "bold",
-            fontSize: 15,
-            boxShadow: "0 8px 18px rgba(234,88,12,0.25)",
-          }}
-        >
-          ➕ Add Transaction
-        </button>
-        <div></div>
-
-        <div
-          style={{
-            display: "flex",
-            gap: 12,
-            alignItems: "center",
-          }}
-        >
-          <button
-            onClick={() => setShowEditProfile(true)}
-            style={{
-              background: "linear-gradient(135deg,#2563eb,#1d4ed8)",
-
-              color: "white",
-
-              border: "none",
-
-              padding: "12px 22px",
-
-              borderRadius: 14,
-
-              cursor: "pointer",
-
-              fontWeight: "bold",
-
-              fontSize: 15,
-
-              boxShadow: "0 8px 18px rgba(37,99,235,0.25)",
-            }}
-          >
-            Edit Profile
-          </button>
-
-          <button
-            onClick={() => setShowExportPopup(true)}
-            style={{
-              background: "linear-gradient(135deg,#0f766e,#115e59)",
-
-              color: "white",
-
-              border: "none",
-
-              padding: "12px 22px",
-
-              borderRadius: 14,
-
-              cursor: "pointer",
-
-              fontWeight: "bold",
-
-              fontSize: 15,
-
-              boxShadow: "0 8px 18px rgba(13,148,136,0.25)",
-            }}
-          >
-            📤 Export
-          </button>
-
-          <button
-                        onClick={logout}
-            style={{
-              background: "linear-gradient(135deg,#dc2626,#991b1b)",
-
-              color: "white",
-
-              border: "none",
-
-              padding: "12px 22px",
-
-              borderRadius: 14,
-
-              cursor: "pointer",
-
-              fontWeight: "bold",
-
-              fontSize: 15,
-
-              boxShadow: "0 8px 18px rgba(220,38,38,0.25)",
-            }}
-          >
-            🚪 Logout
-          </button>
-        </div>
+      </header>
+      <div className="mp-account-grid">
+        <section className="mp-panel mp-identity">
+          <img className="mp-avatar" src={displayProfileImage || fallbackAvatar} alt="Profile" onError={() => setFailedProfileImage(displayProfileImage)} />
+          <h2>{user?.name || "My account"}</h2><p>{user?.email}</p>
+          <button className="mp-primary" onClick={edit}>Edit Profile</button>
+          <button onClick={logout}>Logout</button>
+        </section>
+        <section className="mp-panel">
+          <h2 className="mp-section-title">Account Details</h2>
+          <dl className="mp-details">
+            <div><dt>Full name</dt><dd>{user?.name || "Not provided"}</dd></div>
+            <div><dt>Email address</dt><dd>{user?.email || "Not provided"}</dd></div>
+            <div><dt>Phone number</dt><dd>{user?.phone || "Not provided"}</dd></div>
+          </dl>
+          <h2 className="mp-section-title">Account Security</h2>
+          <div className="mp-body"><strong>Email OTP verification</strong><p>Profile changes require verification through your email.</p></div>
+        </section>
       </div>
-
-      {/* HERO CARD */}
-
-      <div
-        style={{
-          background: "linear-gradient(135deg,#0f172a,#1e293b)",
-          borderRadius: 32,
-          padding: 35,
-          color: "white",
-          marginBottom: 35,
-          boxShadow: "0 20px 45px rgba(15,23,42,0.25)",
-          position: "relative",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            flexWrap: "wrap",
-            gap: 25,
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: 0,
-              right: 0,
-              width: 180,
-              height: 180,
-              borderRadius: "50%",
-              background: "rgba(124,58,237,0.18)",
-              filter: "blur(45px)",
-              pointerEvents: "none",
-            }}
-          />
-
-          <div
-            style={{
-              position: "absolute",
-              bottom: 0,
-              left: 0,
-              width: 160,
-              height: 160,
-              borderRadius: "50%",
-              background: "rgba(59,130,246,0.15)",
-              filter: "blur(40px)",
-              pointerEvents: "none",
-            }}
-          />
-
-          <div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 18,
-              }}
-            >
-              <div
-                style={{
-                  width: 85,
-                  height: 85,
-                  borderRadius: "50%",
-                  overflow: "hidden",
-                  boxShadow: "0 10px 25px rgba(124,58,237,0.4)",
-                  border: "3px solid rgba(255,255,255,0.2)",
-                }}
-              >
-                {displayProfileImage ? (
-  <img
-    src={displayProfileImage}
-    onError={() => {
-      setFailedProfileImage(displayProfileImage);
-    }}
-    alt="profile"
-                    style={{
-                      width: "100%",
-
-                      height: "100%",
-
-                      objectFit: "cover",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      width: "100%",
-
-                      height: "100%",
-
-                      borderRadius: "50%",
-
-                      background: "linear-gradient(135deg,#7c3aed,#4f46e5)",
-
-                      display: "flex",
-
-                      justifyContent: "center",
-
-                      alignItems: "center",
-
-                      fontSize: 34,
-
-                      fontWeight: "bold",
-
-                      color: "white",
-                    }}
-                  >
-                    {user?.name?.charAt(0)?.toUpperCase()}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <h1
-                  style={{
-                    margin: 0,
-                    fontSize: 40,
-                    fontWeight: "900",
-                  }}
-                >
-                  {user?.name}
-                </h1>
-
-                <p
-                  style={{
-                    marginTop: 8,
-                    color: "#cbd5e1",
-                    fontSize: 18,
-                  }}
-                >
-                  {user?.email}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))",
-              gap: 18,
-              flex: 1,
-              minWidth: 320,
-            }}
-          >
-            <div style={heroMiniCard()}>
-              <p>💰 Total Profit</p>
-
-              <h2>{formatCurrency(stats.paidIncoming - stats.paidOutgoing)}</h2>
-            </div>
-
-            <div style={heroMiniCard()}>
-              <p>📈 Financial Health</p>
-
-              <h2>
-                {stats.overdue <= 5
-                  ? "Excellent"
-                  : stats.overdue <= 15
-                    ? "Good"
-                    : "Risk"}
-              </h2>
-            </div>
-
-            <div style={heroMiniCard()}>
-              <p>🏦 Active Portfolio</p>
-
-              <h2>{formatCurrency(stats.incoming + stats.outgoing)}</h2>
-            </div>
-          </div>
-        </div>
+      {dataState === "loading" && <p role="status">Loading financial records...</p>}
+      {dataState === "error" && <div role="alert" className="mp-notice">Unable to load financial records. <button onClick={() => window.location.reload()}>Retry</button></div>}
+      {ready && !stats.financialSummaryComplete && <p role="alert" className="mp-notice">Combined totals are unavailable until financial records are verified.</p>}
+      <section className="mp-panel">
+        <h2 className="mp-section-title">Financial Overview</h2>
+        <div className="mp-metrics">{metrics.map(([label, value]) => <div className="mp-metric" key={label}><span>{label}</span><strong>{value}</strong></div>)}</div>
+        <p className="mp-note">Recorded amounts exclude unrecorded historical rotation interest and non-loan initial cash flows. Net cash position is not total profit or a bank balance.</p>
+      </section>
+      <section className="mp-panel">
+        <h2 className="mp-section-title">Loan Overview</h2>
+        <div className="mp-metrics">{[["Total loans",stats.totalLoans],["Active loans",stats.pendingLoans],["Completed loans",stats.completedLoans],["Settled loans",stats.settledLoans]].map(([label,value]) => <div className="mp-metric" key={label}><span>{label}</span><strong>{displayLoanCount(value)}</strong></div>)}</div>
+        {loanSummaryError && <p role="alert" className="mp-notice">Unable to calculate loan totals.</p>}
+        {ready && <LoanFinancialSummary summary={loanSummary} />}
+      </section>
+      <div className="mp-account-grid mp-record-grid">
+        <section className="mp-panel"><h2 className="mp-section-title">Records by Due Date</h2>
+          <div className="mp-body">{!ready ? "Unavailable" : !stats.recentActivities.length ? "No records found." : stats.recentActivities.map((item,index) => <div className="mp-record" key={item.id || index}><div><strong>{item.name}</strong><p>{item.type} · {item.status}</p></div><div><strong>{formatCurrency(item.amount)}</strong><p>Due: {new Date(item.date).toLocaleDateString("en-IN")}</p></div></div>)}</div>
+        </section>
+        <section className="mp-panel"><h2 className="mp-section-title">Current Overdue Users</h2><div className="mp-body">{!ready ? "Unavailable" : !Object.keys(stats.riskyUsers).length ? "No current overdue users." : Object.entries(stats.riskyUsers).map(([name,total]) => <div className="mp-record" key={name}><strong>{name}</strong><span>{total} overdue</span></div>)}</div></section>
       </div>
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(260px,1fr))",
-          gap: 20,
-          marginBottom: 45,
-        }}
-      >
-        {/* TOTAL USERS */}
-
-        <div
-          style={miniCard("#2563eb")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>👥 Total Users</p>
-
-          <h2 style={miniValue()}>
-            <CountUp end={stats.users} duration={2} />
-          </h2>
-        </div>
-
-        {/* TRANSACTIONS */}
-
-        <div
-          style={miniCard("#7c3aed")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>📄 Transactions</p>
-
-          <h2 style={miniValue()}>
-            <CountUp end={stats.transactions} duration={2} />+
-          </h2>
-        </div>
-
-        {/* ACTIVE INCOMING */}
-
-        <div
-          style={miniCard("#16a34a")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>📥 Active Incoming</p>
-
-          <h2 style={miniValue()}>{formatCurrency(stats.incoming)}</h2>
-        </div>
-
-        {/* ACTIVE OUTGOING */}
-
-        <div
-          style={miniCard("#dc2626")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>📤 Active Outgoing</p>
-
-          <h2 style={miniValue()}>{formatCurrency(stats.outgoing)}</h2>
-        </div>
-
-        {/* PAID INCOMING */}
-
-        <div
-          style={miniCard("#0f766e")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>💸 Paid Incoming</p>
-
-          <h2 style={miniValue()}>{formatCurrency(stats.paidIncoming)}</h2>
-        </div>
-
-        {/* PAID OUTGOING */}
-
-        <div
-          style={miniCard("#ea580c")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>💳 Paid Outgoing</p>
-
-          <h2 style={miniValue()}>{formatCurrency(stats.paidOutgoing)}</h2>
-        </div>
-
-        {/* OVERDUE */}
-
-        <div
-          style={miniCard("#be123c")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>⚠ Overdue Cases</p>
-
-          <h2 style={miniValue()}>
-            <CountUp end={stats.overdue} duration={2} />
-          </h2>
-        </div>
-
-        {/* NET PROFIT */}
-
-        <div
-          style={miniCard("#0891b2")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>💰 Net Profit</p>
-
-          <h2 style={miniValue()}>
-            {formatCurrency(stats.paidIncoming - stats.paidOutgoing)}
-          </h2>
-        </div>
-
-        {/* TOTAL LOANS */}
-
-        <div
-          style={miniCard("#4338ca")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -30,
-              right: -30,
-              width: 120,
-              height: 120,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.18)",
-              filter: "blur(25px)",
-            }}
-          />
-
-          <p style={miniTitle()}>🏦 Total Loans</p>
-
-          <h2 style={miniValue()}>{stats.totalLoans}</h2>
-        </div>
-
-        {/* LOAN STATUS */}
-
-        <div
-          style={miniCard("#7c2d12")}
-          onMouseEnter={(e) => {
-            e.currentTarget.style.transform = "translateY(-8px) scale(1.03)";
-
-            e.currentTarget.style.boxShadow = "0 18px 35px rgba(0,0,0,0.22)";
-          }}
-          onMouseLeave={(e) => {
-            e.currentTarget.style.transform = "translateY(0px) scale(1)";
-
-            e.currentTarget.style.boxShadow = "0 10px 25px rgba(0,0,0,0.12)";
-          }}
-        >
-          <div
-            style={{
-              position: "absolute",
-              top: -10,
-              right: -10,
-              width: 60,
-              height: 60,
-              borderRadius: "50%",
-              background: "rgba(255,255,255,0.12)",
-              filter: "blur(12px)",
-            }}
-          />
-
-          <p style={miniTitle()}>🏦 Loan Status</p>
-
-          <div
-            style={{
-              marginTop: 10,
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                marginBottom: 12,
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 18,
-                  fontWeight: "600",
-                }}
-              >
-                ⏳ Pending
-              </span>
-
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: "900",
-                }}
-              >
-                {stats.pendingLoans}
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 18,
-                  fontWeight: "600",
-                }}
-              >
-                ✅ Completed
-              </span>
-
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: "900",
-                }}
-              >
-                {stats.completedLoans}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* FINANCIAL HEALTH */}
-
-      <div
-        style={{
-          background: "linear-gradient(135deg,#0f172a,#1e293b)",
-
-          borderRadius: 30,
-
-          padding: 35,
-
-          color: "white",
-
-          marginBottom: 40,
-
-          position: "relative",
-
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            position: "absolute",
-            top: -40,
-            right: -40,
-            width: 180,
-            height: 180,
-            borderRadius: "50%",
-            background: "rgba(59,130,246,0.15)",
-            filter: "blur(40px)",
-          }}
-        />
-
-        <h2
-          style={{
-            marginTop: 0,
-            fontSize: 34,
-          }}
-        >
-          📈 Financial Health Meter
-        </h2>
-
-        <div
-          style={{
-            marginTop: 30,
-          }}
-        >
-          <div
-            style={{
-              height: 24,
-              background: "rgba(255,255,255,0.12)",
-              borderRadius: 20,
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                width: `${
-                  stats.overdue <= 5 ? 92 : stats.overdue <= 15 ? 68 : 40
-                }%`,
-
-                height: "100%",
-
-                background:
-                  stats.overdue <= 5
-                    ? "#22c55e"
-                    : stats.overdue <= 15
-                      ? "#f59e0b"
-                      : "#ef4444",
-
-                borderRadius: 20,
-
-                transition: "1s ease",
-              }}
-            />
-          </div>
-
-          <h1
-            style={{
-              marginTop: 25,
-              fontSize: 50,
-              marginBottom: 10,
-            }}
-          >
-            {stats.overdue <= 5 ? "92%" : stats.overdue <= 15 ? "68%" : "40%"}
-          </h1>
-
-          <p
-            style={{
-              color: "#cbd5e1",
-              fontSize: 18,
-            }}
-          >
-            {stats.overdue <= 5
-              ? "Excellent Financial Stability"
-              : stats.overdue <= 15
-                ? "Moderate Financial Risk"
-                : "High Financial Risk"}
-          </p>
-        </div>
-      </div>
-
-      {/* ANALYTICS GRID ROW 1 */}
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(350px,1fr))",
-          alignItems: "stretch",
-          gap: 25,
-          marginBottom: 25,
-          width: "100%",
-          boxSizing: "border-box",
-        }}
-      >
-        {/* MONTHLY ANALYTICS */}
-
-        <div
-          style={{
-            background: "white",
-
-            borderRadius: 30,
-
-            padding: 30,
-
-            boxShadow: "0 10px 35px rgba(0,0,0,0.08)",
-          }}
-        >
-          <h2
-            style={{
-              marginTop: 0,
-              fontSize: 34,
-              color: "#0f172a",
-            }}
-          >
-            📊 Financial Performance Dashboard
-          </h2>
-
-          <div
-            style={{
-              marginTop: 30,
-              width: "100%",
-              height: 400,
-            }}
-          >
-            <ResponsiveContainer>
-              <AreaChart data={monthlyData}>
-                <defs>
-                  <linearGradient id="colorProfit" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#22c55e" stopOpacity={0.8} />
-
-                    <stop offset="95%" stopColor="#22c55e" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-
-                <CartesianGrid strokeDasharray="3 3" />
-
-                <XAxis dataKey="month" />
-
-                <YAxis />
-
-                <Tooltip />
-
-                <Area
-                  type="monotone"
-                  dataKey="incoming"
-                  stroke="#16a34a"
-                  fillOpacity={1}
-                  fill="url(#colorProfit)"
-                  strokeWidth={4}
-                />
-
-                <Area
-                  type="monotone"
-                  dataKey="outgoing"
-                  stroke="#dc2626"
-                  fillOpacity={0.4}
-                  fill="#fecaca"
-                  strokeWidth={4}
-                />
-
-                <Line
-                  type="monotone"
-                  dataKey="profit"
-                  stroke="#7c3aed"
-                  strokeWidth={5}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-
-        {/* AI INSIGHTS */}
-
-        <div
-          style={{
-            background: "linear-gradient(135deg,#312e81,#1e1b4b)",
-
-            borderRadius: 30,
-
-            padding: 30,
-
-            color: "white",
-          }}
-        >
-          <h2
-            style={{
-              marginTop: 0,
-              fontSize: 34,
-            }}
-          >
-            🤖 Smart AI Insights
-          </h2>
-
-          <div
-            style={{
-              marginTop: 25,
-              display: "grid",
-              gap: 18,
-            }}
-          >
-            <div style={insightCard()}>
-              💵 Active Balance:{" "}
-              <span
-                style={{
-                  color: stats.activeBalance >= 0 ? "#4ade80" : "#f87171",
-                  fontWeight: "900",
-                }}
-              >
-                {formatCurrency(stats.activeBalance)}
-              </span>
-            </div>
-
-            <div style={insightCard()}>
-              📈 Net Profit: {formatCurrency(stats.totalProfit)}
-            </div>
-
-            <div style={insightCard()}>
-              💰 Loan Success Rate: {stats.loanSuccessRate}%
-            </div>
-
-            <div style={insightCard()}>
-              ⚠ Overdue Risk: {stats.overduePercent}%
-            </div>
-
-            <div style={insightCard()}>
-              🚀 Recovery Efficiency: {stats.recoveryRate}%
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* RECENT ACTIVITY */}
-
-      <div
-        style={{
-          background: "white",
-          borderRadius: 30,
-          padding: 30,
-          marginBottom: 40,
-          boxShadow: "0 10px 35px rgba(0,0,0,0.08)",
-        }}
-      >
-        <h2
-          style={{
-            marginTop: 0,
-            fontSize: 34,
-            color: "#0f172a",
-          }}
-        >
-          📜 Recent Activity Timeline
-        </h2>
-
-        <div
-          style={{
-            marginTop: 30,
-          }}
-        >
-          {stats.recentActivities?.map((item, index) => (
-            <div
-              key={index}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                padding: "18px 20px",
-                borderRadius: 18,
-                background: index % 2 === 0 ? "#f8fafc" : "#eef2ff",
-                marginBottom: 14,
-              }}
-            >
-              <div>
-                <h3
-                  style={{
-                    margin: 0,
-                    color: "#0f172a",
-                  }}
-                >
-                  {item.name}
-                </h3>
-
-                <p
-                  style={{
-                    marginTop: 6,
-                    color: "#64748b",
-                  }}
-                >
-                  {item.type.toUpperCase()}
-                  {" • "}
-                  {item.status.toUpperCase()}
-                </p>
-              </div>
-
-              <div
-                style={{
-                  textAlign: "right",
-                }}
-              >
-                <h3
-                  style={{
-                    margin: 0,
-                    color: item.status === "paid" ? "#16a34a" : "#dc2626",
-                  }}
-                >
-                  {formatCurrency(item.amount)}
-                </h3>
-
-                <p
-                  style={{
-                    marginTop: 6,
-                    color: "#64748b",
-                  }}
-                >
-                  {new Date(item.date).toDateString()}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* LOAN ANALYTICS */}
-
-      <div
-        style={{
-          background: "linear-gradient(135deg,#0f172a,#1e293b)",
-
-          border: "1px solid rgba(255,255,255,0.08)",
-
-          position: "relative",
-
-          overflow: "hidden",
-
-          borderRadius: 30,
-
-          padding: 30,
-
-          color: "white",
-
-          marginBottom: 40,
-        }}
-      >
-        <h2
-          style={{
-            marginTop: 0,
-            fontSize: 34,
-          }}
-        >
-          💳 Loan Analytics
-        </h2>
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(220px,1fr))",
-            gap: 20,
-            marginTop: 25,
-          }}
-        >
-          <div style={loanCard()}>
-            <p>Total Loans</p>
-
-            <h1>{stats.totalLoans}</h1>
-          </div>
-
-          <div style={loanCard()}>
-            <p>Pending Loans</p>
-
-            <h1>{stats.pendingLoans}</h1>
-          </div>
-
-          <div style={loanCard()}>
-            <p>Completed Loans</p>
-
-            <h1>{stats.completedLoans}</h1>
-          </div>
-        </div>
-      </div>
-
-      {/* PERFORMANCE CHART */}
-
-      <div
-        style={{
-          background: "white",
-          borderRadius: 30,
-          padding: 30,
-          marginBottom: 40,
-          boxShadow: "0 10px 35px rgba(0,0,0,0.08)",
-        }}
-      >
-        <h2
-          style={{
-            marginTop: 0,
-            fontSize: 34,
-            color: "#0f172a",
-          }}
-        >
-          🚀 Performance Growth
-        </h2>
-
-        <div
-          style={{
-            width: "100%",
-            height: 320,
-          }}
-        >
-          <ResponsiveContainer>
-            <LineChart
-              data={[
-                { month: "Jan", profit: 20000 },
-                { month: "Feb", profit: 40000 },
-                { month: "Mar", profit: 70000 },
-                { month: "Apr", profit: 90000 },
-                { month: "May", profit: 120000 },
-              ]}
-            >
-              <CartesianGrid strokeDasharray="3 3" />
-
-              <XAxis dataKey="month" />
-
-              <YAxis />
-
-              <Tooltip />
-
-              <Line
-                type="monotone"
-                dataKey="profit"
-                stroke="#7c3aed"
-                strokeWidth={4}
-              />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
-      {/* RISK USERS */}
-
-      <div
-        style={{
-          background: "white",
-          borderRadius: 30,
-          padding: 30,
-          boxShadow: "0 10px 35px rgba(0,0,0,0.08)",
-          marginBottom: 40,
-        }}
-      >
-        <h2
-          style={{
-            marginTop: 0,
-            fontSize: 34,
-            color: "#991b1b",
-          }}
-        >
-          ⚠ Overdue Risk Users
-        </h2>
-
-        <div
-          style={{
-            marginTop: 25,
-          }}
-        >
-          {Object.keys(stats.riskyUsers || {}).length === 0 ? (
-            <div
-              style={{
-                background: "#dcfce7",
-                color: "#166534",
-                padding: 25,
-                borderRadius: 22,
-                textAlign: "center",
-                fontWeight: "bold",
-                fontSize: 18,
-              }}
-            >
-              🎉 No risky overdue users found
-            </div>
-          ) : (
-            Object.entries(stats.riskyUsers || {}).map(
-              ([name, count], index) => (
-                <div
-                  key={index}
-                  style={{
-                    background: "#fee2e2",
-                    padding: 20,
-                    borderRadius: 20,
-                    marginBottom: 14,
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <h3
-                    style={{
-                      margin: 0,
-                      color: "#991b1b",
-                    }}
-                  >
-                    {name}
-                  </h3>
-
-                  <div
-                    style={{
-                      background: "#dc2626",
-                      color: "white",
-                      padding: "8px 16px",
-                      borderRadius: 14,
-                      fontWeight: "bold",
-                    }}
-                  >
-                    {count} Overdue
-                  </div>
-                </div>
-              ),
-            )
-          )}
-        </div>
-      </div>
-
-      {/* FINANCE CHARTS */}
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))",
-          gap: 25,
-          marginBottom: 40,
-        }}
-      ></div>
-
-      {/* ADVANCED ANALYTICS */}
-
-      <div
-        style={{
-          background: "white",
-          borderRadius: 30,
-          padding: 30,
-          boxShadow: "0 10px 35px rgba(0,0,0,0.08)",
-          marginBottom: 40,
-        }}
-      >
-        <h2
-          style={{
-            marginTop: 0,
-            fontSize: 34,
-            color: "#0f172a",
-          }}
-        >
-          📊 Financial Analytics
-        </h2>
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))",
-            gap: 22,
-            marginTop: 30,
-          }}
-        >
-          <div style={analyticsCard()}>
-            <p>Recovery Rate</p>
-
-            <h1>
-              {stats.transactions > 0
-                ? Math.round(
-                    ((stats.transactions - stats.overdue) /
-                      stats.transactions) *
-                      100,
-                  )
-                : 0}
-              %
-            </h1>
-          </div>
-
-          <div style={analyticsCard()}>
-            <p>Collection Efficiency</p>
-
-            <h1>{stats.paidIncoming > 0 ? "Strong" : "Low"}</h1>
-          </div>
-
-          <div style={analyticsCard()}>
-            <p>Risk Level</p>
-
-            <h1>
-              {stats.overdue <= 5
-                ? "LOW"
-                : stats.overdue <= 15
-                  ? "MEDIUM"
-                  : "HIGH"}
-            </h1>
-          </div>
-
-          <div style={analyticsCard()}>
-            <p>Portfolio Strength</p>
-
-            <h1>{stats.incoming > stats.outgoing ? "Positive" : "Negative"}</h1>
-          </div>
-        </div>
-      </div>
-      {showExportPopup && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            background: "rgba(0,0,0,0.45)",
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 9999,
-          }}
-        >
-          <div
-            style={{
-              background: "white",
-              padding: 30,
-              borderRadius: 24,
-              width: 340,
-            }}
-          >
-            <h2
-              style={{
-                marginTop: 0,
-              }}
-            >
-              📤 Export Report
-            </h2>
-
-            <div
-              style={{
-                display: "grid",
-                gap: 12,
-                marginTop: 20,
-              }}
-            >
-              <button
-                                onClick={() => {
-                  if (!isCurrentSession(sessionToken, sessionId)) return;
-
-                  exportProfilePDF({
-                    users: stats.users,
-
-                    transactions: allTransactions,
-
-                    incoming: stats.incoming,
-
-                    outgoing: stats.outgoing,
-
-                    netIncoming: stats.paidIncoming,
-
-                    netOutgoing: stats.paidOutgoing,
-
-                    overdue: stats.overdue,
-
-                    totalLoans: stats.totalLoans,
-
-                    pendingLoans: stats.pendingLoans,
-
-                    completedLoans: stats.completedLoans,
-
-                    loans: allTransactions.filter(
-                      (tx) => tx.transaction_type === "loan",
-                    ),
-                  });
-
-                  setShowExportPopup(false);
-                }}
-                style={{
-                  width: "100%",
-                  padding: 14,
-                  border: "none",
-                  borderRadius: 14,
-                  background: "#dc2626",
-                  color: "white",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                }}
-              >
-                📕 Export PDF
-              </button>
-
-              <button
-                                onClick={() => {
-                  if (!isCurrentSession(sessionToken, sessionId)) return;
-
-                  exportProfileCSV(stats);
-
-                  setShowExportPopup(false);
-                }}
-                style={{
-                  width: "100%",
-                  padding: 14,
-                  border: "none",
-                  borderRadius: 14,
-                  background: "#16a34a",
-                  color: "white",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                }}
-              >
-                📗 Export CSV
-              </button>
-
-              <button
-                onClick={() => setShowExportPopup(false)}
-                style={{
-                  width: "100%",
-                  padding: 12,
-                  border: "none",
-                  borderRadius: 12,
-                  background: "#e2e8f0",
-                  fontWeight: "bold",
-                  cursor: "pointer",
-                }}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showEditProfile && (
-        <div
-          style={{
-            position: "fixed",
-
-            inset: 0,
-
-            background: "rgba(15,23,42,0.65)",
-
-            backdropFilter: "blur(10px)",
-
-            display: "flex",
-
-            justifyContent: "center",
-
-            alignItems: "center",
-
-            zIndex: 9999,
-          }}
-        >
-          <div
-            style={{
-              width: 500,
-
-              background: "linear-gradient(145deg,#ffffff,#f8fafc)",
-
-              borderRadius: 35,
-
-              padding: "38px 34px",
-
-              boxShadow: "0 25px 60px rgba(0,0,0,0.18)",
-
-              position: "relative",
-
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                position: "absolute",
-
-                top: -90,
-                right: -90,
-
-                width: 220,
-                height: 220,
-
-                borderRadius: "50%",
-
-                background: "linear-gradient(135deg,#7c3aed,#4f46e5)",
-
-                opacity: 0.08,
-              }}
-            />
-
-            <h1
-              style={{
-                marginTop: 0,
-
-                marginBottom: 8,
-
-                fontSize: 40,
-
-                fontWeight: "900",
-
-                color: "#0f172a",
-                textAlign: "center",
-              }}
-            >
-              Edit Profile
-            </h1>
-
-            <p
-              style={{
-                color: "#64748b",
-
-                marginBottom: 28,
-                textAlign: "center",
-              }}
-            >
-              Update your profile securely
-            </p>
-
-            <div
-              style={{
-                display: "flex",
-
-                justifyContent: "center",
-
-                marginBottom: 28,
-              }}
-            >
-              <img
-                src={
-  selectedImagePreview ||
-  displayProfileImage ||
-  fallbackAvatar
-}
-onError={(event) => {
-  if (event.currentTarget.src !== fallbackAvatar) {
-    event.currentTarget.src = fallbackAvatar;
-  }
-}}
-alt="profile"
-                style={{
-                  width: 115,
-
-                  height: 115,
-
-                  borderRadius: "50%",
-
-                  objectFit: "cover",
-
-                  border: "4px solid #7c3aed",
-
-                  boxShadow: "0 15px 35px rgba(124,58,237,0.3)",
-                }}
-              />
-            </div>
-
-            <input
-              type="text"
-              value={profileForm.name}
-              onChange={(e) =>
-                setProfileForm({
-                  ...profileForm,
-
-                  name: e.target.value,
-                })
-              }
-              placeholder="Full Name"
-              style={premiumInput}
-            />
-
-            <input
-              type="email"
-              value={profileForm.email}
-              onChange={(e) =>
-                setProfileForm({
-                  ...profileForm,
-
-                  email: e.target.value,
-                })
-              }
-              placeholder="Email"
-              style={premiumInput}
-            />
-
-            <input
-              type="text"
-              value={profileForm.phone}
-              onChange={(e) =>
-                setProfileForm({
-                  ...profileForm,
-
-                  phone: e.target.value,
-                })
-              }
-              placeholder="Phone"
-              style={premiumInput}
-            />
-
-            <div
-              style={{
-                marginTop: 18,
-
-                background: "#f8fafc",
-
-                borderRadius: 18,
-
-                padding: 16,
-
-                border: "2px dashed #cbd5e1",
-              }}
-            >
-              <input
-                type="file"
-                onChange={(e) => setProfileImage(e.target.files[0])}
-              />
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-
-                gap: 16,
-
-                marginTop: 32,
-              }}
-            >
-              <button
-                onClick={handleProfileUpdate}
-disabled={loading}
-                style={{
-                  flex: 1,
-
-                  padding: 17,
-
-                  border: "none",
-
-                  borderRadius: 18,
-
-                  background: "linear-gradient(135deg,#22c55e,#16a34a)",
-
-                  color: "white",
-
-                  fontWeight: "800",
-
-                  fontSize: 16,
-
-                  cursor: "pointer",
-
-                  boxShadow: "0 12px 25px rgba(34,197,94,0.25)",
-                }}
-              >
-                Save Changes
-              </button>
-
-              <button
-                onClick={() => setShowEditProfile(false)}
-                style={{
-                  flex: 1,
-
-                  padding: 17,
-
-                  border: "none",
-
-                  borderRadius: 18,
-
-                  background: "linear-gradient(135deg,#ef4444,#dc2626)",
-
-                  color: "white",
-
-                  fontWeight: "800",
-
-                  fontSize: 16,
-
-                  cursor: "pointer",
-
-                  boxShadow: "0 12px 25px rgba(239,68,68,0.25)",
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showOtpPopup && (
-        <div
-          style={{
-            position: "fixed",
-
-            inset: 0,
-
-            background: "rgba(0,0,0,0.45)",
-
-            backdropFilter: "blur(8px)",
-
-            display: "flex",
-
-            justifyContent: "center",
-
-            alignItems: "center",
-
-            zIndex: 99999,
-          }}
-        >
-          <div
-            style={{
-              width: 420,
-
-              background: "white",
-
-              borderRadius: 28,
-
-              padding: 35,
-
-              boxShadow: "0 25px 60px rgba(0,0,0,0.25)",
-            }}
-          >
-            <h2
-              style={{
-                marginTop: 0,
-
-                fontSize: 30,
-
-                fontWeight: "800",
-              }}
-            >
-              Verify OTP
-            </h2>
-
-            <p
-              style={{
-                color: "#64748b",
-
-                marginBottom: 25,
-              }}
-            >
-              Enter OTP sent to your email
-            </p>
-
-            <input
-              type="text"
-              placeholder="Enter OTP"
-              value={otp}
-              onChange={(e) => setOtp(e.target.value)}
-              style={{
-                width: "100%",
-
-                padding: 18,
-
-                borderRadius: 16,
-
-                border: "1px solid #cbd5e1",
-
-                fontSize: 22,
-
-                letterSpacing: 8,
-
-                textAlign: "center",
-
-                boxSizing: "border-box",
-              }}
-            />
-
-            <div
-              style={{
-                display: "flex",
-
-                gap: 14,
-
-                marginTop: 25,
-              }}
-            >
-              <button
-                onClick={handleVerifyOtp}
-disabled={loading}
-                style={{
-                  flex: 1,
-
-                  padding: 16,
-
-                  border: "none",
-
-                  borderRadius: 16,
-
-                  background: "linear-gradient(135deg,#2563eb,#4f46e5)",
-
-                  color: "white",
-
-                  fontWeight: "bold",
-
-                  cursor: "pointer",
-                }}
-              >
-                {loading ? "Verifying..." : "Verify OTP"}
-              </button>
-
-              <button
-                onClick={() => setShowOtpPopup(false)}
-                style={{
-                  flex: 1,
-
-                  padding: 16,
-
-                  border: "none",
-
-                  borderRadius: 16,
-
-                  background: "#ef4444",
-
-                  color: "white",
-
-                  fontWeight: "bold",
-
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-      {openForm && (
-        <div
-          onClick={() => setOpenForm(false)}
-          style={{
-            position: "fixed",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-            backdropFilter: "blur(4px)",
-            background: "rgba(0,0,0,0.3)",
-            display: "flex",
-            justifyContent: "center",
-            alignItems: "center",
-            zIndex: 1000,
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: "white",
-              padding: "25px",
-              borderRadius: "12px",
-              width: "350px",
-              boxShadow: "0 5px 15px rgba(0,0,0,0.3)",
-            }}
-          >
-            <AddTransaction
-              refresh={() => {
-                window.location.reload();
-              }}
-            />
-          </div>
-        </div>
-      )}
-    </div>
+      <section className="mp-panel"><h2 className="mp-section-title">Report Downloads</h2><div className="mp-body">
+        <div className="mp-record"><div><strong>Financial Report</strong><p>PDF document</p></div><button disabled={!canExport} onClick={() => downloadReport("pdf")}>Download PDF</button></div>
+        <div className="mp-record"><div><strong>Financial Data</strong><p>CSV spreadsheet</p></div><button disabled={!canExport} onClick={() => downloadReport("csv")}>Download CSV</button></div>
+        <p>{canExport ? "Reports include recorded transactions and loan settlement details." : "Reports are unavailable until financial records are verified."}</p>
+      </div></section>
+      {showEditProfile && !showOtpPopup && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-labelledby="mp-edit-title"><h2 id="mp-edit-title">Edit Profile</h2>
+        <img className="mp-avatar" src={selectedImagePreview || displayProfileImage || fallbackAvatar} alt="Profile preview" onError={(e) => { if(e.currentTarget.src !== fallbackAvatar) e.currentTarget.src = fallbackAvatar; }} />
+        {[["name","Full name","text"],["email","Email","email"],["phone","Phone","tel"]].map(([key,label,type]) => <label key={key}>{label}<input type={type} disabled={loading} value={profileForm[key]} onChange={(e) => setProfileForm({...profileForm,[key]:e.target.value})} /></label>)}
+        <label>Profile photo<input type="file" accept="image/jpeg,image/png,image/webp" disabled={loading} onChange={(e) => setProfileImage(e.target.files[0] || null)} /></label>
+        <div className="mp-actions"><button disabled={loading} onClick={() => setShowEditProfile(false)}>Cancel</button><button className="mp-primary" disabled={loading} onClick={handleProfileUpdate}>{loading ? "Sending..." : "Save Changes"}</button></div>
+      </section></div>}
+      {showOtpPopup && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-labelledby="mp-otp-title"><h2 id="mp-otp-title">Verify OTP</h2><p>Enter the OTP sent to your email.</p><label>Verification code<input value={otp} inputMode="numeric" autoComplete="one-time-code" disabled={loading} onChange={(e) => setOtp(e.target.value)} /></label><div className="mp-actions"><button disabled={loading} onClick={() => {setOtp("");setShowOtpPopup(false);}}>Cancel</button><button className="mp-primary" disabled={loading} onClick={handleVerifyOtp}>{loading ? "Verifying..." : "Verify OTP"}</button></div></section></div>}
+      {openForm && <div className="mp-overlay"><section className="mp-dialog" role="dialog" aria-modal="true" aria-label="Add transaction"><button onClick={() => setOpenForm(false)}>Close</button><AddTransaction refresh={() => {if(isCurrentSession(sessionToken,sessionId)) window.location.reload();}} /></section></div>}
+    </main>
   );
 }
-
-const miniCard = (bg) => ({
-  background: bg,
-
-  color: "white",
-
-  padding: "22px 26px",
-
-  borderRadius: 24,
-
-  minHeight: 120,
-
-  display: "flex",
-
-  flexDirection: "column",
-
-  justifyContent: "center",
-
-  boxShadow: "0 10px 25px rgba(0,0,0,0.12)",
-
-  transition: "transform 0.25s ease, box-shadow 0.25s ease",
-
-  cursor: "pointer",
-
-  border: "1px solid rgba(255,255,255,0.08)",
-
-  position: "relative",
-
-  overflow: "hidden",
-});
-
-const miniTitle = () => ({
-  margin: 0,
-
-  fontSize: 18,
-
-  fontWeight: "700",
-
-  opacity: 0.92,
-
-  marginBottom: 14,
-});
-
-const miniValue = () => ({
-  margin: 0,
-
-  fontSize: 38,
-
-  fontWeight: "900",
-
-  letterSpacing: 1,
-});
-
-const heroMiniCard = () => ({
-  background: "rgba(255,255,255,0.08)",
-  padding: 18,
-  borderRadius: 22,
-  backdropFilter: "blur(10px)",
-});
-
-
-const analyticsCard = () => ({
-  background: "linear-gradient(135deg,#f8fafc,#eef2ff)",
-  padding: 25,
-  borderRadius: 24,
-  border: "1px solid #e2e8f0",
-});
-
-const loanCard = () => ({
-  background: "rgba(255,255,255,0.08)",
-  padding: 25,
-  borderRadius: 24,
-  backdropFilter: "blur(10px)",
-});
-
-const insightCard = () => ({
-  background: "rgba(255,255,255,0.08)",
-
-  padding: 20,
-
-  borderRadius: 18,
-
-  fontSize: 18,
-
-  fontWeight: "600",
-
-  backdropFilter: "blur(10px)",
-});
-
-const premiumInput = {
-  width: "100%",
-
-  padding: 18,
-
-  marginTop: 16,
-
-  borderRadius: 18,
-
-  border: "1px solid #dbeafe",
-
-  background: "#f8fafc",
-
-  fontSize: 15,
-
-  outline: "none",
-
-  boxSizing: "border-box",
-};
-
-
 export default MyProfile;

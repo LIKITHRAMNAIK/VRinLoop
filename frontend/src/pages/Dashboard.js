@@ -3,6 +3,7 @@ import React, {
   useState,
   useCallback,
 } from "react";
+import LoanFinancialSummary from "../components/LoanFinancialSummary";
 import API from "../services/api";
 import { useNavigate } from "react-router-dom";
 import AddTransaction from "../components/AddTransaction";
@@ -171,7 +172,10 @@ if (!isCurrentSession(sessionToken, sessionId)) {
         </style>
       </div>
     );
-  const profitLoss = data.incoming - data.outgoing;
+  const financialSummaryComplete =
+  data.financialSummaryComplete === true;
+
+const profitLoss = data.net;
 
   const total = data.incoming + data.outgoing;
 
@@ -699,6 +703,18 @@ if (!isCurrentSession(sessionToken, sessionId)) {
         </div>
       )}
 
+      {!financialSummaryComplete && (
+  <div
+    className="loan-financial-warning"
+    role="alert"
+  >
+    Financial totals are unavailable because
+    the loan financial summary could not be
+    fully verified.
+  </div>
+)}
+
+
       {/* DASHBOARD CARDS */}
 <div
   className="dashboard-summary-grid"
@@ -736,7 +752,9 @@ if (!isCurrentSession(sessionToken, sessionId)) {
               fontWeight: "bold",
             }}
           >
-            {formatCurrency(data.incoming)}
+            {financialSummaryComplete
+  ? formatCurrency(data.incoming)
+  : "Unavailable"}
           </p>
         </div>
 
@@ -765,7 +783,9 @@ if (!isCurrentSession(sessionToken, sessionId)) {
               fontWeight: "bold",
             }}
           >
-            {formatCurrency(data.outgoing)}
+            {financialSummaryComplete
+  ? formatCurrency(data.outgoing)
+  : "Unavailable"}
           </p>
         </div>
 
@@ -847,7 +867,7 @@ if (!isCurrentSession(sessionToken, sessionId)) {
               fontSize: 20,
             }}
           >
-            {profitLoss >= 0 ? "Profit" : "Loss"}
+            Net Outstanding Balance
           </h3>
 
           <p
@@ -857,17 +877,22 @@ if (!isCurrentSession(sessionToken, sessionId)) {
               fontWeight: "bold",
             }}
           >
-            {formatCurrency(profitLoss)}
+            {financialSummaryComplete
+  ? formatCurrency(profitLoss)
+  : "Unavailable"}
           </p>
         </div>
       </div>
 
       {/* 🔥 PROFIT BAR (CORRECT LOCATION) */}
 <div
+  hidden={!financialSummaryComplete}
   className="dashboard-profit-bar"
   style={{ marginTop: "10px", marginBottom: "20px" }}
 >
-        <h3 style={{ marginBottom: 8 }}>🔥 PROFIT BAR</h3>
+        <h3 style={{ marginBottom: 8 }}>
+  Outstanding Balance Breakdown
+</h3>
 
         <div
           style={{
@@ -976,9 +1001,11 @@ if (!isCurrentSession(sessionToken, sessionId)) {
   return;
 }
 
-                    const data = res.data.filter(
-                      (tx) => tx.transaction_type !== "loan",
-                    );
+                    if (!Array.isArray(res.data)) {
+  throw new Error("Invalid transaction response.");
+}
+
+const data = res.data;
 
                     const { exportTransactionsCSV } =
                       await import("../utils/exportTransactions");
@@ -991,8 +1018,16 @@ exportTransactionsCSV(data, "all");
 
                     setShowExportPopup(false);
                   } catch (err) {
-                    console.log(err);
-                  }
+  if (!isCurrentSession(sessionToken, sessionId)) {
+    return;
+  }
+
+  console.error("Export failed:", err);
+
+  alert(
+    "Unable to generate the report. Please refresh and try again."
+  );
+}
                 }}
                 style={{
                   padding: "18px",
@@ -1035,9 +1070,11 @@ exportTransactionsCSV(data, "all");
       return;
     }
 
-    const data = res.data.filter(
-      (tx) => tx.transaction_type !== "loan",
-    );
+    if (!Array.isArray(res.data)) {
+  throw new Error("Invalid transaction response.");
+}
+
+const data = res.data;
 
                     const { exportTransactionsPDF } =
                       await import("../utils/exportTransactions");
@@ -1050,8 +1087,16 @@ exportTransactionsPDF(data, "all");
 
                     setShowExportPopup(false);
                   } catch (err) {
-                    console.log(err);
-                  }
+  if (!isCurrentSession(sessionToken, sessionId)) {
+    return;
+  }
+
+  console.error("Export failed:", err);
+
+  alert(
+    "Unable to generate the report. Please refresh and try again."
+  );
+}
                 }}
                 style={{
                   padding: "18px",
@@ -1109,8 +1154,16 @@ exportLoanPDF(loans);
 
                     setShowExportPopup(false);
                   } catch (err) {
-                    console.log(err);
-                  }
+  if (!isCurrentSession(sessionToken, sessionId)) {
+    return;
+  }
+
+  console.error("Export failed:", err);
+
+  alert(
+    "Unable to generate the report. Please refresh and try again."
+  );
+}
                 }}
                 style={{
                   padding: "18px",
@@ -1328,8 +1381,14 @@ else {
           </div>
         </div>
       )}
-      {/* TRANSACTIONS */}
-      <TransactionList refresh={reload} />
+      {/* LOAN FINANCIAL SUMMARY */}
+<LoanFinancialSummary summary={data.loanSummary} />
+
+{/* TRANSACTIONS */}
+<TransactionList
+  refresh={reload}
+  onTransactionsChanged={fetchData}
+/>
     </div>
   );
 }

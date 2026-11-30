@@ -1,12 +1,16 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import { useCallback } from "react";
 import API from "../services/api";
 import { useNavigate } from "react-router-dom";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import LoanSettlementSuccess from "./LoanSettlementSuccess";
+import {
+  exportTransactionsCSV,
+  exportTransactionsPDF,
+} from "../utils/exportTransactions";
 import { formatCurrency } from "../utils/format";
 import LoanProfile from "../pages/LoanProfile";
 import LoanPaymentSuccess from "./LoanPaymentSuccess";
+import { getLoanFinancials } from "../utils/loanFinancials";
 import {
   getToken,
   getSessionId,
@@ -42,13 +46,15 @@ const miniStatValue = {
   fontWeight: "bold",
   color: "#0f172a",
 };
-function TransactionList({ refresh }) {
+function TransactionList({ refresh, onTransactionsChanged }) {
   const navigate = useNavigate();
 
   const [sessionToken] = useState(getToken);
   const [sessionId] = useState(getSessionId);
   const [search, setSearch] = useState("");
   const [data, setData] = useState([]);
+  const requestRef = useRef(null);
+const mountedRef = useRef(false);
   const [selectedName, setSelectedName] = useState("all");
   const [showAlert, setShowAlert] = useState(false);
 
@@ -89,6 +95,18 @@ const [selectedMonth] = useState("");
   const [normalPayPopup, setNormalPayPopup] = useState(null);
   const [successMessage, setSuccessMessage] = useState("");
   const [loanPaymentResult, setLoanPaymentResult] = useState(null);
+  const [loanSettlementResult, setLoanSettlementResult] = useState(null);
+
+const handleLoanSettlementSuccess = (loan) => {
+  if (
+    !mountedRef.current ||
+    !isCurrentSession(sessionToken, sessionId)
+  ) {
+    return;
+  }
+
+  setLoanSettlementResult(loan);
+};
 
 const handleLoanPaymentSuccess = (loan) => {
   if (!isCurrentSession(sessionToken, sessionId)) {
@@ -174,9 +192,13 @@ const handleLoanPaymentSuccess = (loan) => {
     }
 
     // LOAN
-    if (tx.transaction_type === "loan") {
-      return (tx.remaining_emi || 0) > 0;
-    }
+if (tx.transaction_type === "loan") {
+  return (
+    tx.status !== "paid" &&
+    !tx.loan_settlement &&
+    tx.remaining_emi > 0
+  );
+}
 
     // ROTATION
     return tx.status !== "paid";
@@ -189,13 +211,19 @@ const handleLoanPaymentSuccess = (loan) => {
     }
 
     // LOAN
-    if (tx.transaction_type === "loan") {
-      return (tx.remaining_emi || 0) <= 0;
-    }
+if (tx.transaction_type === "loan") {
+  return tx.status === "paid" && !tx.loan_settlement;
+}
 
     // ROTATION
     return tx.status === "paid";
   }).length;
+
+  const settledCount = data.filter(
+  (tx) =>
+    tx.transaction_type === "loan" &&
+    Boolean(tx.loan_settlement)
+).length;
 
   const extendedCount = data.filter(
     (tx) => tx.transaction_type === "rotation" && tx.extensions?.length > 0,
@@ -216,7 +244,17 @@ const handleLoanPaymentSuccess = (loan) => {
     })
 
     .reduce((sum, tx) => {
-      let totalInterest = Number(tx.base_interest || 0);
+  if (tx.transaction_type === "loan") {
+    try {
+      const financials = getLoanFinancials(tx);
+
+      return sum + financials.outstandingAmount;
+    } catch {
+      return NaN;
+    }
+  }
+
+  let totalInterest = Number(tx.base_interest || 0);
 
       tx.extensions.forEach((ext) => {
         if (ext.interest_paid) {
@@ -241,28 +279,43 @@ const handleLoanPaymentSuccess = (loan) => {
       return sum + total;
     }, 0);
 
-  const fetchData = useCallback(async (signal) => {
+  const fetchData = useCallback(async () => {
   if (
-    signal?.aborted ||
+    !mountedRef.current ||
     !isCurrentSession(sessionToken, sessionId)
   ) {
     return;
   }
 
+  requestRef.current?.abort();
+
+  const controller = new AbortController();
+  requestRef.current = controller;
+
   try {
-    const res = await API.get("/", { signal });
+    const res = await API.get("/", {
+      signal: controller.signal,
+    });
 
     if (
-      signal?.aborted ||
+      controller.signal.aborted ||
+      requestRef.current !== controller ||
+      !mountedRef.current ||
       !isCurrentSession(sessionToken, sessionId)
     ) {
       return;
     }
 
+    if (!Array.isArray(res.data)) {
+      throw new Error("Invalid transaction response.");
+    }
+
     setData(res.data);
   } catch {
     if (
-      signal?.aborted ||
+      controller.signal.aborted ||
+      requestRef.current !== controller ||
+      !mountedRef.current ||
       !isCurrentSession(sessionToken, sessionId)
     ) {
       return;
@@ -271,6 +324,23 @@ const handleLoanPaymentSuccess = (loan) => {
     console.error("Unable to load transactions.");
   }
 }, [sessionToken, sessionId]);
+
+const refreshTransactions = useCallback(() => {
+  if (
+    !mountedRef.current ||
+    !isCurrentSession(sessionToken, sessionId)
+  ) {
+    return;
+  }
+
+  fetchData();
+  onTransactionsChanged?.();
+}, [
+  fetchData,
+  onTransactionsChanged,
+  sessionToken,
+  sessionId,
+]);
 
   const names = [
     "All Users",
@@ -307,12 +377,15 @@ const handleLoanPaymentSuccess = (loan) => {
     };
   }, [sessionToken, sessionId]);
 
-  useEffect(() => {
-  const controller = new AbortController();
+ useEffect(() => {
+  mountedRef.current = true;
 
-  fetchData(controller.signal);
+  fetchData();
 
-  return () => controller.abort();
+  return () => {
+    mountedRef.current = false;
+    requestRef.current?.abort();
+  };
 }, [refresh, fetchData]);
 
   useEffect(() => {
@@ -326,409 +399,101 @@ const handleLoanPaymentSuccess = (loan) => {
   }, [filterType, dueCount]);
 
 
-  const handleExport = (type, month) => {
+  const runTransactionExport = (format, type, month) => {
   if (!isCurrentSession(sessionToken, sessionId)) {
     return;
   }
 
-  const rows = [];
-
-    let filteredSortedData = [...data];
-
-    // ✅ TYPE FILTER
-    if (type === "normal") {
-      filteredSortedData = filteredSortedData.filter(
-        (tx) => tx.transaction_type === "normal",
-      );
+  try {
+    if (!["all", "normal", "rotation", "loan"].includes(type)) {
+      throw new Error("Invalid export category.");
     }
 
-    if (type === "rotation") {
-      filteredSortedData = filteredSortedData.filter(
-        (tx) => tx.transaction_type !== "normal",
-      );
+    if (!Array.isArray(data)) {
+      throw new Error("Invalid transaction data.");
     }
 
-    // ✅ MONTH FILTER
+    let selected = data.filter(
+      (tx) => type === "all" || tx.transaction_type === type
+    );
+
     if (month) {
-      filteredSortedData = filteredSortedData.filter((tx) => {
-        const txDate = new Date(tx.start_date);
-        return txDate.toISOString().slice(0, 7) === month;
-      });
-    }
+      selected = selected.filter((tx) => {
+        const date = new Date(tx.start_date);
 
-    // 🔥 MAIN EXPORT LOGIC
-    filteredSortedData.forEach((tx, index, arr) => {
-      // 👉 logic used: detect single full payment
-      let isSinglePayment =
-        tx.installments?.length === 1 &&
-        Number(tx.installments[0].amount) >= tx.principal_amount;
-
-      // ================= SINGLE PAYMENT =================
-      if (isSinglePayment) {
-        const inst = tx.installments[0];
-
-        rows.push([
-          // 👉 logic used: show type inside name column
-          `${tx.person_name} (${tx.transaction_type === "normal" ? "Normal" : "Rotation"})`,
-          tx.type,
-          "Original",
-          tx.principal_amount.toLocaleString("en-IN"),
-          new Date(tx.start_date).toLocaleDateString("en-GB"),
-          new Date(tx.due_date).toLocaleDateString("en-GB"),
-
-          "", // 👉 logic used: remove interest
-          tx.principal_amount.toLocaleString("en-IN"),
-
-          inst.amount.toLocaleString("en-IN"),
-          "0",
-
-          new Date(inst.date).toLocaleDateString("en-GB"),
-          "single payment",
-
-          "paid",
-        ]);
-      }
-
-      // ================= MULTIPLE INSTALLMENTS =================
-      else {
-        // 👉 logic used: base row (no payment data)
-        rows.push([
-          // 👉 logic used: show type inside name column
-          `${tx.person_name} (${tx.transaction_type === "normal" ? "Normal" : "Rotation"})`,
-          tx.type,
-          "Original",
-          tx.principal_amount.toLocaleString("en-IN"),
-          new Date(tx.start_date).toLocaleDateString("en-GB"),
-          new Date(tx.due_date).toLocaleDateString("en-GB"),
-
-          "", // no interest
-          tx.principal_amount.toLocaleString("en-IN"),
-
-          "",
-          "",
-          "",
-          "",
-          tx.status,
-        ]);
-
-        // 👉 logic used: running balance calculation
-        let runningPaid = 0;
-
-        tx.installments?.forEach((inst, i) => {
-          runningPaid += Number(inst.amount);
-
-          rows.push([
-            "",
-            "",
-            `Payment ${i + 1}`,
-            "",
-            "",
-            "",
-            "",
-            "",
-
-            inst.amount.toLocaleString("en-IN"),
-            (tx.principal_amount - runningPaid).toLocaleString("en-IN"),
-
-            new Date(inst.date).toLocaleDateString("en-GB"),
-            `₹${inst.amount}`,
-
-            runningPaid >= tx.principal_amount ? "paid" : "partial",
-          ]);
-        });
-      }
-
-      // 👉 logic used: add gap only between different transactions
-      const nextTx = arr[index + 1];
-
-      if (
-        !nextTx ||
-        nextTx.person_name !== tx.person_name ||
-        nextTx._id !== tx._id
-      ) {
-        if (tx.installments?.length > 0) {
-          rows.push(["", "", "", "", "", "", "", "", "", "", "", "", ""]);
+        if (!tx.start_date || !Number.isFinite(date.getTime())) {
+          throw new Error("Invalid transaction start date.");
         }
-      }
-    });
 
-    // 👉 logic used: dynamic header based on export type
-    const nameHeader =
-      type === "normal"
-        ? "Name (Normal)"
-        : type === "rotation"
-          ? "Name (Rotation)"
-          : "Name (All)";
-
-    const csv =
-      `${getReportTitle(type, month)}\n` +
-      "Generated Transactions Report\n\n" +
-      `${nameHeader},Type,Stage,Principal,Start,Due,Interest,Total,Paid,Balance,Paid Date,Installments,Status\n` +
-      rows
-        .map((r) =>
-          Object.values(r)
-            .map((val) => `"${val}"`)
-            .join(","),
-        )
-        .join("\n");
-
-    const blob = new Blob(["\uFEFF" + csv], {
-      type: "text/csv;charset=utf-8;",
-    });
-    const url = window.URL.createObjectURL(blob);
-
-    const a = document.createElement("a");
-    a.href = url;
-
-    // ✅ TYPE NAME
-    let fileType = "all";
-
-    if (type === "normal") fileType = "normal";
-    if (type === "rotation") fileType = "rotation";
-
-    // ✅ MONTH NAME
-    let fileMonth = "";
-    if (month) {
-      const date = new Date(month + "-01");
-      const m = date.toLocaleString("default", { month: "short" });
-      const y = date.getFullYear();
-      fileMonth = `-${m}-${y}`;
-    }
-
-    // ✅ FINAL NAME
-    a.download = `${fileType}-transactions${fileMonth}.csv`;
-
-if (!isCurrentSession(sessionToken, sessionId)) {
-  window.URL.revokeObjectURL(url);
-  return;
-}
-
-try {
-  a.click();
-} finally {
-  window.URL.revokeObjectURL(url);
-}
-  };
-  const getReportTitle = (type, month) => {
-    let typeName = "All Transactions";
-
-    if (type === "normal") typeName = "Normal Transactions";
-    if (type === "rotation") typeName = "Rotation Transactions";
-
-    let monthText = "";
-
-    if (month) {
-      const date = new Date(month + "-01");
-      const m = date.toLocaleString("default", { month: "long" });
-      const y = date.getFullYear();
-      monthText = ` - ${m} ${y}`;
-    }
-
-    return `${typeName}${monthText} - Money Report`;
-  };
-  const handleExportPDF = (type, month) => {
-  if (!isCurrentSession(sessionToken, sessionId)) {
-    return;
-  }
-
-  const doc = new jsPDF("landscape");
-    doc.setFontSize(16);
-    doc.text(getReportTitle(type, month), 14, 15);
-
-    doc.setFontSize(10);
-    doc.text("Generated Transactions Report", 14, 22);
-    const rows = [];
-
-    let filteredSortedData = [...data];
-
-    // ✅ TYPE FILTER
-    if (type === "normal") {
-      filteredSortedData = filteredSortedData.filter(
-        (tx) => tx.transaction_type === "normal",
-      );
-    }
-
-    if (type === "rotation") {
-      filteredSortedData = filteredSortedData.filter(
-        (tx) => tx.transaction_type !== "normal",
-      );
-    }
-
-    // ✅ MONTH FILTER
-    if (month) {
-      filteredSortedData = filteredSortedData.filter((tx) => {
-        const txDate = new Date(tx.start_date);
-        return txDate.toISOString().slice(0, 7) === month;
+        return date.toISOString().slice(0, 7) === month;
       });
     }
 
-    // ✅ SORT
-    filteredSortedData.sort((a, b) => {
-      if (a.person_name !== b.person_name) {
-        return a.person_name.localeCompare(b.person_name);
-      }
-      return new Date(a.start_date) - new Date(b.start_date);
-    });
-
-    // 🔥 PDF EXPORT LOGIC
-    filteredSortedData.forEach((tx) => {
-      // 👉 logic used: detect single payment
-      let isSinglePayment =
-        tx.installments?.length === 1 &&
-        Number(tx.installments[0].amount) >= tx.principal_amount;
-
-      // ================= SINGLE =================
-      if (isSinglePayment) {
-        const inst = tx.installments[0];
-
-        rows.push([
-          // 👉 logic used: show type inside name column
-          `${tx.person_name} (${tx.transaction_type === "normal" ? "Normal" : "Rotation"})`,
-          tx.type,
-          "Original",
-          tx.principal_amount.toLocaleString("en-IN"),
-          new Date(tx.start_date).toLocaleDateString("en-GB"),
-          new Date(tx.due_date).toLocaleDateString("en-GB"),
-
-          "", // 👉 no interest
-          tx.principal_amount.toLocaleString("en-IN"),
-
-          inst.amount.toLocaleString("en-IN"),
-          "0",
-
-          new Date(inst.date).toLocaleDateString("en-GB"),
-          "single payment",
-
-          "paid",
-        ]);
-      }
-
-      // ================= MULTIPLE =================
-      else {
-        rows.push([
-          // 👉 logic used: show type inside name column
-          `${tx.person_name} (${tx.transaction_type === "normal" ? "Normal" : "Rotation"})`,
-          tx.type,
-          "Original",
-          tx.principal_amount.toLocaleString("en-IN"),
-          new Date(tx.start_date).toLocaleDateString("en-GB"),
-          new Date(tx.due_date).toLocaleDateString("en-GB"),
-
-          "", // no interest
-          tx.principal_amount.toLocaleString("en-IN"),
-
-          "",
-          "",
-          "",
-          "",
-          tx.status,
-        ]);
-
-        let runningPaid = 0;
-
-        tx.installments?.forEach((inst, i) => {
-          runningPaid += Number(inst.amount);
-
-          rows.push([
-            "",
-            "",
-            `Payment ${i + 1}`,
-            "",
-            "",
-            "",
-            "",
-            "",
-
-            inst.amount.toLocaleString("en-IN"),
-            (tx.principal_amount - runningPaid).toLocaleString("en-IN"),
-
-            new Date(inst.date).toLocaleDateString("en-GB"),
-            `₹${inst.amount}`,
-
-            runningPaid >= tx.principal_amount ? "paid" : "partial",
-          ]);
-        });
-      }
-
-      // 👉 gap between transactions
-      rows.push(["", "", "", "", "", "", "", "", "", "", "", "", ""]);
-    });
-
-    autoTable(doc, {
-      startY: 30,
-
-      head: [
-        [
-          "Name",
-          "Type",
-          "Stage",
-          "Principal",
-          "Start",
-          "Due",
-          "Interest",
-          "Total",
-          "Paid",
-          "Balance",
-          "Paid Date",
-          "Installments",
-          "Status",
-        ],
-      ],
-
-      body: rows,
-
-      // 👉 logic used: prevent text breaking
-      styles: {
-        fontSize: 8,
-        cellPadding: 2,
-        overflow: "linebreak", // wrap properly
-      },
-
-      // 👉 logic used: give more width to Name column
-      columnStyles: {
-        0: { cellWidth: 35 }, // Name column bigger
-        1: { cellWidth: 18 },
-        2: { cellWidth: 18 },
-        3: { cellWidth: 22 },
-        4: { cellWidth: 22 },
-        5: { cellWidth: 22 },
-        6: { cellWidth: 18 },
-        7: { cellWidth: 22 },
-        8: { cellWidth: 18 },
-        9: { cellWidth: 20 },
-        10: { cellWidth: 25 },
-        11: { cellWidth: 30 },
-        12: { cellWidth: 18 },
-      },
-
-      // 👉 logic used: avoid cutting words
-      didParseCell: function (data) {
-        data.cell.styles.valign = "middle";
-      },
-    });
-
-    // ✅ TYPE NAME
-    let fileType = "all";
-
-    if (type === "normal") fileType = "normal";
-    if (type === "rotation") fileType = "rotation";
-
-    // ✅ MONTH NAME
-    let fileMonth = "";
-    if (month) {
-      const date = new Date(month + "-01");
-      const m = date.toLocaleString("default", { month: "short" });
-      const y = date.getFullYear();
-      fileMonth = `-${m}-${y}`;
+    if (selected.length === 0) {
+      alert("No transactions found for the selected filters.");
+      return;
     }
 
-    // ✅ FINAL NAME
-if (!isCurrentSession(sessionToken, sessionId)) {
-  return;
-}
+    if (format === "pdf") {
+      selected.sort((a, b) => {
+        const nameOrder = String(a.person_name || "")
+          .localeCompare(String(b.person_name || ""));
 
-doc.save(`${fileType}-transactions${fileMonth}.pdf`);
-  };
+        return nameOrder ||
+          new Date(a.start_date) - new Date(b.start_date);
+      });
+    }
+
+    let fileMonth = "";
+
+    if (month) {
+      const date = new Date(`${month}-01T00:00:00`);
+      const m = date.toLocaleString("en-GB", {
+        month: "short",
+      });
+
+      fileMonth = `-${m}-${date.getFullYear()}`;
+    }
+
+    const filename =
+      `${type}-transactions${fileMonth}.${format}`;
+
+    if (!isCurrentSession(sessionToken, sessionId)) {
+      return;
+    }
+
+    if (format === "csv") {
+      exportTransactionsCSV(selected, type, filename);
+    } else if (format === "pdf") {
+      exportTransactionsPDF(selected, type, filename);
+    } else {
+      throw new Error("Invalid export format.");
+    }
+
+    setShowExportPopup(false);
+
+  } catch (err) {
+    if (!isCurrentSession(sessionToken, sessionId)) {
+      return;
+    }
+
+    console.error("Transaction export failed:", err);
+
+    alert(
+      "Unable to generate the report. Please refresh and try again."
+    );
+  }
+};
+
+const handleExport = (type, month) => {
+  runTransactionExport("csv", type, month);
+};
+
+const handleExportPDF = (type, month) => {
+  runTransactionExport("pdf", type, month);
+};
+
+// ================= FILTER LOGIC =================
 
 
 
@@ -1915,7 +1680,7 @@ const handleInstallment = async () => {
       "Installment payment completed successfully."
     );
 
-    fetchData();
+    refreshTransactions();
 
   } catch {
     if (!isCurrentSession(sessionToken, sessionId)) {
@@ -1929,12 +1694,19 @@ const handleInstallment = async () => {
 };
 
   const filteredLoanData = loanData.filter((tx) => {
+  const isSettled = Boolean(tx.loan_settlement);
+  const isClosed = tx.status === "paid" || isSettled;
+
   if (loanFilterType === "pending") {
-    return tx.status !== "paid";
+    return !isClosed;
   }
 
   if (loanFilterType === "paid") {
-    return tx.status === "paid";
+    return isClosed && !isSettled;
+  }
+
+  if (loanFilterType === "settled") {
+    return isSettled;
   }
 
   return true;
@@ -1986,7 +1758,7 @@ if (!isCurrentSession(sessionToken, sessionId)) {
       setPayId(null);
       setPayType(null);
 
-      fetchData();
+      refreshTransactions();
     } catch {
   if (!isCurrentSession(sessionToken, sessionId)) {
     return;
@@ -2009,6 +1781,10 @@ return (
       selectedLoan={loanPaymentResult}
       onClose={() => setLoanPaymentResult(null)}
     />
+    <LoanSettlementSuccess
+  loan={loanSettlementResult}
+  onClose={() => setLoanSettlementResult(null)}
+/>
 
     {confirmAction &&
         (() => {
@@ -2088,7 +1864,7 @@ return (
     }
 
     setConfirmAction(null);
-    fetchData();
+    refreshTransactions();
 
   } catch {
     if (!isCurrentSession(sessionToken, sessionId)) {
@@ -2482,7 +2258,7 @@ return (
     }
 
     setExtendId(null);
-    fetchData();
+    refreshTransactions();
 
   } catch {
     if (!isCurrentSession(sessionToken, sessionId)) {
@@ -2557,6 +2333,14 @@ return (
               <input
                 type="number"
                 value={editForm.principal_amount || ""}
+disabled={
+  editForm.transaction_type === "loan" &&
+  (
+    editForm.completed_emi > 0 ||
+    editForm.status === "paid" ||
+    Boolean(editForm.loan_settlement)
+  )
+}
                 onChange={(e) =>
                   setEditForm({ ...editForm, principal_amount: e.target.value })
                 }
@@ -2575,6 +2359,14 @@ return (
               <input
                 type="date"
                 value={editForm.start_date?.substring(0, 10) || ""}
+disabled={
+  editForm.transaction_type === "loan" &&
+  (
+    editForm.completed_emi > 0 ||
+    editForm.status === "paid" ||
+    Boolean(editForm.loan_settlement)
+  )
+}
                 onChange={(e) =>
                   setEditForm({ ...editForm, start_date: e.target.value })
                 }
@@ -2593,6 +2385,13 @@ return (
               <input
                 type="date"
                 value={editForm.due_date?.substring(0, 10) || ""}
+disabled={
+  editForm.transaction_type === "loan" &&
+  (
+    editForm.status === "paid" ||
+    Boolean(editForm.loan_settlement)
+  )
+}
                 onChange={(e) =>
                   setEditForm({ ...editForm, due_date: e.target.value })
                 }
@@ -2617,18 +2416,55 @@ return (
   }
 
   try {
-    await API.put(`/update/${editId}`, {
-      ...editForm,
-      principal_amount: Number(editForm.principal_amount),
-      base_interest: Number(editForm.base_interest),
-    });
+    if (editForm.transaction_type === "loan") {
+  if (
+    editForm.status === "paid" ||
+    editForm.loan_settlement
+  ) {
+    alert("Closed loans cannot be edited.");
+    return;
+  }
+
+  if (
+    !Number.isSafeInteger(editForm.__v) ||
+    editForm.__v < 0
+  ) {
+    alert("Please refresh the loan before editing.");
+    return;
+  }
+
+  const loanUpdates = {
+    expectedVersion: editForm.__v,
+    due_date: editForm.due_date?.substring(0, 10) || "",
+  };
+
+  // Financial details can only be edited
+  // before the first EMI payment.
+  if (editForm.completed_emi === 0) {
+    loanUpdates.principal_amount = Number(
+      editForm.principal_amount
+    );
+
+    loanUpdates.start_date =
+      editForm.start_date?.substring(0, 10) || "";
+  }
+
+  await API.put(`/update/${editId}`, loanUpdates);
+} else {
+  // Preserve existing normal and rotation behaviour
+  await API.put(`/update/${editId}`, {
+    ...editForm,
+    principal_amount: Number(editForm.principal_amount),
+    base_interest: Number(editForm.base_interest),
+  });
+}
 
     if (!isCurrentSession(sessionToken, sessionId)) {
       return;
     }
 
     setEditId(null);
-    fetchData();
+    refreshTransactions();
 
   } catch {
     if (!isCurrentSession(sessionToken, sessionId)) {
@@ -3030,9 +2866,10 @@ return (
               onChange={(e) => setExportType(e.target.value)}
               style={{ width: "100%", marginBottom: 10 }}
             >
-              <option value="all">All</option>
-              <option value="normal">Normal</option>
-              <option value="rotation">Rotation</option>
+              <option value="all">All Transactions</option>
+<option value="normal">Normal Payments</option>
+<option value="rotation">Rotation Payments</option>
+<option value="loan">Loan Statements</option>
             </select>
 
             {/* MONTH */}
@@ -3053,10 +2890,8 @@ return (
             >
               <button
                 onClick={() => {
-                  handleExportPDF(exportType, exportMonth);
-
-                  setShowExportPopup(false);
-                }}
+  handleExportPDF(exportType, exportMonth);
+}}
                 style={{
                   width: "100%",
                   padding: 14,
@@ -3073,10 +2908,8 @@ return (
 
               <button
                 onClick={() => {
-                  handleExport(exportType, exportMonth);
-
-                  setShowExportPopup(false);
-                }}
+  handleExport(exportType, exportMonth);
+}}
                 style={{
                   width: "100%",
                   padding: 14,
@@ -3453,6 +3286,31 @@ return (
             🟢 Paid: {paidCount}
           </div>
 
+          {/* SETTLED */}
+<button
+  type="button"
+  onClick={() => setLoanFilterType("settled")}
+  aria-pressed={loanFilterType === "settled"}
+  style={{
+    padding: "12px 18px",
+    borderRadius: 14,
+    background: "#f3e8ff",
+    color: "#7c3aed",
+    border: "1px solid #ddd6fe",
+    fontSize: 14,
+    fontWeight: "700",
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    boxShadow:
+      loanFilterType === "settled"
+        ? "0 0 0 2px #7c3aed"
+        : "none",
+    transition: "0.25s",
+  }}
+>
+  🟣 Settled: {settledCount}
+</button>
+
           {/* EXTENDED */}
           <div
             onClick={() => setFilterType("extended")}
@@ -3569,7 +3427,9 @@ return (
               fontWeight: "800",
             }}
           >
-            {formatCurrency(totalDueAmount)}
+            {Number.isFinite(totalDueAmount)
+  ? formatCurrency(totalDueAmount)
+  : "Unavailable"}
           </h1>
         </div>
 
@@ -4002,6 +3862,7 @@ return (
                 <option value="pending">⏳ Pending Loans</option>
 
                 <option value="paid">✅ Paid Loans</option>
+                <option value="settled">Settled</option>
               </select>
             </div>
 
@@ -4061,11 +3922,12 @@ return (
 >
             {filteredLoanData.map((loan) => (
   <LoanProfile
-    key={loan._id}
-    data={loan}
-    refresh={fetchData}
-    onPaymentSuccess={handleLoanPaymentSuccess}
-  />
+  key={loan._id}
+  data={loan}
+  refresh={refreshTransactions}
+  onPaymentSuccess={handleLoanPaymentSuccess}
+  onSettlementSuccess={handleLoanSettlementSuccess}
+/>
 ))}
           </div>
         </div>
@@ -4296,7 +4158,7 @@ return (
     setEarlyPayPopup(null);
     setEarlyInterest("");
 
-    fetchData();
+    refreshTransactions();
 
   } catch {
     if (!isCurrentSession(sessionToken, sessionId)) {
@@ -4394,7 +4256,7 @@ return (
 
     setNormalPayPopup(null);
     setSuccessMessage("Payment completed successfully.");
-    fetchData();
+    refreshTransactions();
 
   } catch {
     if (!isCurrentSession(sessionToken, sessionId)) {

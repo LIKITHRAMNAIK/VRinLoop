@@ -5,6 +5,46 @@ import {
   getSessionId,
   isCurrentSession,
 } from "../utils/session";
+
+const addMonthsClamped = (dateString, months) => {
+  if (
+    typeof dateString !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(dateString)
+  ) {
+    return "";
+  }
+
+  const [year, month, day] = dateString
+    .split("-")
+    .map(Number);
+
+  const monthIndex = year * 12 + (month - 1) + months;
+
+  const targetYear = Math.floor(monthIndex / 12);
+  const targetMonth = ((monthIndex % 12) + 12) % 12;
+
+  const isLeapYear =
+    targetYear % 400 === 0 ||
+    (targetYear % 4 === 0 && targetYear % 100 !== 0);
+
+  const days = [
+    31,
+    isLeapYear ? 29 : 28,
+    31, 30, 31, 30, 31, 31, 30, 31, 30, 31,
+  ];
+
+  const targetDay = Math.min(
+    day,
+    days[targetMonth]
+  );
+
+  return [
+    String(targetYear).padStart(4, "0"),
+    String(targetMonth + 1).padStart(2, "0"),
+    String(targetDay).padStart(2, "0"),
+  ].join("-");
+};
+
 const inputStyle = {
   width: "100%",
   padding: "8px",
@@ -271,28 +311,29 @@ function AddTransaction({ refresh }) {
 
       const emi = Math.ceil(total / Number(form.loan_duration));
 
-      let nextDueDate;
-
+let nextDueDate;
 let calculatedStartDate;
 
-      // EXISTING LOAN
-      if (form.loan_mode === "existing" && form.last_paid_date) {
-        // NEXT EMI DATE
-        const nextDate = new Date(form.last_paid_date);
+// EXISTING LOAN
+if (
+  form.loan_mode === "existing" &&
+  form.last_paid_date &&
+  Number(form.already_paid_months) > 0
+) {
+  const paidMonths = Number(form.already_paid_months);
 
-        nextDate.setMonth(nextDate.getMonth() + 1);
+  // Calculate next EMI due date
+  nextDueDate = addMonthsClamped(
+    form.last_paid_date,
+    1
+  );
 
-        nextDueDate = nextDate.toISOString().split("T")[0];
-
-        // AUTO START DATE
-        const startDate = new Date(form.last_paid_date);
-
-        startDate.setMonth(
-          startDate.getMonth() - (Number(form.already_paid_months) - 1),
-        );
-
-        calculatedStartDate = startDate.toISOString().split("T")[0];
-      }
+  // Calculate original loan start date
+  calculatedStartDate = addMonthsClamped(
+    form.last_paid_date,
+    -(paidMonths - 1)
+  );
+}
 
       setForm((prev) => ({
   ...prev,

@@ -2,80 +2,139 @@ import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { formatCurrency } from "../utils/format";
 import API from "../services/api";
+import { getLoanSummary } from "../utils/loanSummary";
+import {
+  getToken,
+  getSessionId,
+  isCurrentSession,
+} from "../utils/session";
 
 function LoanUsersPage() {
   const [data, setData] = useState([]);
+const [loading, setLoading] = useState(true);
+const [error, setError] = useState("");
 
-  const navigate = useNavigate();
-  useEffect(() => {
-    fetchData();
-  }, []);
+const [sessionToken] = useState(getToken);
+const [sessionId] = useState(getSessionId);
 
-  const fetchData = async () => {
-    try {
-      const res = await API.get("/");
+const navigate = useNavigate();
+
+useEffect(() => {
+  const controller = new AbortController();
+
+  if (!isCurrentSession(sessionToken, sessionId)) {
+    return () => controller.abort();
+  }
+
+  API.get("/", { signal: controller.signal })
+    .then((res) => {
+      if (
+        controller.signal.aborted ||
+        !isCurrentSession(sessionToken, sessionId)
+      ) {
+        return;
+      }
+
+      if (!Array.isArray(res.data)) {
+        throw new Error("Invalid transaction response.");
+      }
 
       setData(res.data);
-    } catch (err) {
-      console.log(err);
-    }
-  };
-
-  // ONLY LOANS
-  const loanData = data.filter((tx) => tx.transaction_type === "loan");
-
-  // GROUP USERS
-  const groupedUsers = {};
-
-  loanData.forEach((tx) => {
-    if (!groupedUsers[tx.person_name]) {
-      groupedUsers[tx.person_name] = {
-        name: tx.person_name,
-
-        totalLoans: 0,
-
-        activeLoans: 0,
-
-        completedLoans: 0,
-
-        totalBorrowed: 0,
-
-        totalRemaining: 0,
-
-        totalLatePayments: 0,
-
-        totalEmis: 0,
-
-        paidEmis: 0,
-      };
-    }
-
-    const user = groupedUsers[tx.person_name];
-
-    user.totalLoans += 1;
-
-    user.totalBorrowed += tx.principal_amount || 0;
-
-    user.totalRemaining += (tx.remaining_emi || 0) * (tx.emi_amount || 0);
-
-    user.totalEmis += tx.loan_duration || 0;
-
-    user.paidEmis += tx.completed_emi || 0;
-
-    if (tx.status === "paid") {
-      user.completedLoans += 1;
-    } else {
-      user.activeLoans += 1;
-    }
-
-    tx.emi_history?.forEach((emi) => {
-      if (emi.status === "late") {
-        user.totalLatePayments += 1;
+      setLoading(false);
+    })
+    .catch(() => {
+      if (
+        controller.signal.aborted ||
+        !isCurrentSession(sessionToken, sessionId)
+      ) {
+        return;
       }
-    });
-  });
 
-  const users = Object.values(groupedUsers);
+      setData([]);
+      setError("Unable to load loan profiles.");
+      setLoading(false);
+    });
+
+  return () => controller.abort();
+}, [sessionToken, sessionId]);
+
+const loanData = data.filter(
+  (tx) => tx.transaction_type === "loan"
+);
+
+const groupedUsers = new Map();
+
+loanData.forEach((tx) => {
+  if (!groupedUsers.has(tx.person_name)) {
+    groupedUsers.set(tx.person_name, []);
+  }
+
+  groupedUsers.get(tx.person_name).push(tx);
+});
+
+const users = Array.from(
+  groupedUsers,
+  ([name, loans]) => {
+    let summary = null;
+
+    try {
+      summary = getLoanSummary(loans);
+    } catch {
+      summary = null;
+    }
+
+    const isComplete = summary?.isComplete === true;
+
+    let totalLatePayments = 0;
+
+    if (isComplete) {
+      loans.forEach((loan) => {
+        loan.emi_history?.forEach((emi) => {
+          if (emi.status === "late") {
+            totalLatePayments++;
+          }
+        });
+      });
+    }
+
+    return {
+      name,
+      isComplete,
+      totalLoans: loans.length,
+      activeLoans: summary?.activeLoans ?? 0,
+      completedLoans: summary?.completedLoans ?? 0,
+      settledLoans: summary?.settledLoans ?? 0,
+      totalBorrowed: summary?.principal ?? 0,
+      totalRemaining: summary?.outstandingAmount ?? 0,
+      actualReceived: summary?.actualReceived ?? 0,
+      waivedAmount: summary?.waivedAmount ?? 0,
+      totalEmis: summary?.totalEmis ?? 0,
+      paidEmis: summary?.completedEmis ?? 0,
+      cancelledEmis: summary?.cancelledEmis ?? 0,
+      totalLatePayments,
+    };
+  }
+);
+
+if (!isCurrentSession(sessionToken, sessionId)) {
+  return null;
+}
+
+if (loading || error) {
+  return (
+    <div style={{ padding: 30 }}>
+      <p role={error ? "alert" : "status"}>
+        {error || "Loading loan profiles..."}
+      </p>
+
+      {error && (
+        <button onClick={() => navigate("/")}>
+          Back to Dashboard
+        </button>
+      )}
+    </div>
+  );
+}
 
   return (
     <div
@@ -172,6 +231,18 @@ function LoanUsersPage() {
         }}
       >
         {users.map((user) => {
+          if (!user.isComplete) {
+  return (
+    <div
+      key={user.name}
+      className="loan-financial-warning"
+      role="alert"
+    >
+      <h3>{user.name}</h3>
+      Loan financial totals require verification.
+    </div>
+  );
+}
           const progress =
             user.totalEmis === 0
               ? 0
@@ -187,7 +258,9 @@ function LoanUsersPage() {
           return (
             <div
               key={user.name}
-              onClick={() => navigate(`/profile/${user.name}`)}
+              onClick={() =>
+  navigate(`/profile/${encodeURIComponent(user.name)}`)
+}
               onMouseEnter={(e) => {
                 e.currentTarget.style.transform = "translateY(-8px)";
 
@@ -396,6 +469,22 @@ function LoanUsersPage() {
                 </div>
               </div>
 
+              <div
+  style={{
+    background: "#f3e8ff",
+    padding: 16,
+    borderRadius: 18,
+    marginTop: 14,
+    color: "#6b21a8",
+  }}
+>
+  <strong>Settled Loans: {user.settledLoans}</strong>
+
+  <p style={{ marginBottom: 0 }}>
+    Cancelled EMIs: {user.cancelledEmis}
+  </p>
+</div>
+
               {/* PROGRESS */}
 
               <div
@@ -416,7 +505,7 @@ function LoanUsersPage() {
                       fontWeight: "600",
                     }}
                   >
-                    EMI Progress
+                    EMIs Actually Paid
                   </span>
 
                   <span
@@ -485,6 +574,13 @@ function LoanUsersPage() {
                 >
                   {formatCurrency(user.totalRemaining)}
                 </h1>
+                <p style={{ fontSize: 13 }}>
+  Actual Received: {formatCurrency(user.actualReceived)}
+</p>
+
+<p style={{ fontSize: 13, marginBottom: 0 }}>
+  Waived Amount: {formatCurrency(user.waivedAmount)}
+</p>
               </div>
             </div>
           );

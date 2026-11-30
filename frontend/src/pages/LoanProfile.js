@@ -2,6 +2,9 @@ import React, { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import API from "../services/api";
 import { formatCurrency } from "../utils/format";
+import { getLoanFinancials } from "../utils/loanFinancials";
+import SettledLoanCard from "../components/SettledLoanCard";
+import SettledLoanHistory from "../components/SettledLoanHistory";
 import {
   getToken,
   getSessionId,
@@ -14,7 +17,18 @@ import {
   DialogActions,
   Button,
 } from "@mui/material";
-function LoanProfile({ data, refresh, onPaymentSuccess }) {
+
+import {
+  toPaise,
+  fromPaise,
+  safeAdd,
+} from "../utils/money";
+function LoanProfile({
+  data,
+  refresh,
+  onPaymentSuccess,
+  onSettlementSuccess,
+}) {
   const navigate = useNavigate();
 
   const [sessionToken] = useState(getToken);
@@ -42,13 +56,281 @@ function LoanProfile({ data, refresh, onPaymentSuccess }) {
 
 const [paymentConfirmation, setPaymentConfirmation] = useState(null);
 const [paymentSubmitting, setPaymentSubmitting] = useState(false);
+const [settlementLoan, setSettlementLoan] = useState(null);
+const [settlementAmount, setSettlementAmount] = useState("");
+const [settlementReason, setSettlementReason] = useState("");
+const [settlementSubmitting, setSettlementSubmitting] = useState(false);
+const [settlementReview, setSettlementReview] = useState(false);
 
-const openPaymentConfirmation = (tx) => {
+let settlementPreview = null;
+let settlementError = "";
+
+if (settlementLoan) {
+  try {
+    if (
+      !/^\d+(\.\d{1,2})?$/.test(
+        settlementAmount.trim()
+      )
+    ) {
+      throw new Error(
+        "Enter a valid amount with up to two decimal places."
+      );
+    }
+
+    const financials = settlementLoan.financials;
+
+    const amountPaise = toPaise(
+      Number(settlementAmount)
+    );
+
+    const outstandingPaise = toPaise(
+      financials.outstandingAmount
+    );
+
+    if (amountPaise > outstandingPaise) {
+      throw new Error(
+        "Settlement cannot exceed the outstanding balance."
+      );
+    }
+
+    const waivedPaise = safeAdd(
+      outstandingPaise,
+      -amountPaise
+    );
+
+    const repaymentPaise = safeAdd(
+      toPaise(financials.emiPaidAmount),
+      amountPaise
+    );
+
+    const receivedPaise = safeAdd(
+      repaymentPaise,
+      toPaise(financials.penaltyPaidAmount)
+    );
+
+    const profitLossPaise = safeAdd(
+      receivedPaise,
+      -toPaise(financials.principal)
+    );
+
+    settlementPreview = {
+      amount: fromPaise(amountPaise),
+      waivedAmount: fromPaise(waivedPaise),
+      actualRepayment: fromPaise(repaymentPaise),
+      actualReceived: fromPaise(receivedPaise),
+      finalProfitLoss: fromPaise(profitLossPaise),
+      cancelledEmis: financials.remainingEmis,
+    };
+  } catch (error) {
+    settlementError =
+      error.message || "Invalid settlement amount.";
+  }
+}
+
+const formatSettlementMoney = (amount) =>
+  Number(amount).toLocaleString("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+
+const openSettlementDialog = (tx) => {
   if (
     mutationRef.current ||
     paymentSubmitting ||
+    settlementSubmitting ||
     !isCurrentSession(sessionToken, sessionId)
   ) {
+    return;
+  }
+
+  const currentLoan = loans.find(
+    (loan) => loan._id === tx._id
+  );
+
+  if (
+    !currentLoan ||
+    currentLoan.status === "paid" ||
+    currentLoan.loan_settlement ||
+    currentLoan.remaining_emi <= 0
+  ) {
+    alert("This loan is no longer eligible for settlement.");
+    return;
+  }
+
+  try {
+    const financials = getLoanFinancials(currentLoan);
+
+    if (
+      financials.isClosed ||
+      financials.outstandingAmount <= 0 ||
+      !Number.isSafeInteger(currentLoan.__v) ||
+      currentLoan.__v < 0
+    ) {
+      throw new Error("Invalid loan state.");
+    }
+
+    setSettlementLoan({
+      loanId: currentLoan._id,
+      personName: currentLoan.person_name,
+      version: currentLoan.__v,
+      financials,
+    });
+
+    setSettlementAmount(
+      String(financials.outstandingAmount)
+    );
+
+    setSettlementReason("");
+    setSettlementReview(false);
+    setOpenHistory(null);
+
+  } catch {
+    alert(
+      "Unable to validate loan details. Please refresh before closing this loan."
+    );
+  }
+};
+
+const confirmLoanSettlement = async () => {
+  if (
+    mutationRef.current ||
+    settlementSubmitting ||
+    paymentSubmitting ||
+    !settlementLoan ||
+    !settlementPreview ||
+    !settlementReview ||
+    !isCurrentSession(sessionToken, sessionId)
+  ) {
+    return;
+  }
+
+  const currentLoan = loans.find(
+    (loan) => loan._id === settlementLoan.loanId
+  );
+
+  const financials = settlementLoan.financials;
+
+  // Verify that the reviewed loan has not changed
+  if (
+    !currentLoan ||
+    currentLoan.status === "paid" ||
+    currentLoan.loan_settlement ||
+    currentLoan.__v !== settlementLoan.version ||
+    currentLoan.completed_emi !== financials.completedEmis ||
+    currentLoan.remaining_emi !== financials.remainingEmis ||
+    currentLoan.emi_amount !== financials.emiAmount
+  ) {
+    setSettlementLoan(null);
+    setSettlementReview(false);
+
+    alert(
+      "Loan details have changed. Please review the updated loan before closing it."
+    );
+
+    refresh();
+    return;
+  }
+
+  if (settlementReason.trim().length > 500) {
+    alert("Settlement reason cannot exceed 500 characters.");
+    return;
+  }
+
+  // Prevent duplicate submissions
+  mutationRef.current = true;
+  setSettlementSubmitting(true);
+
+  try {
+    const response = await API.put(
+      `/close-loan/${settlementLoan.loanId}`,
+      {
+        settlementAmount: settlementPreview.amount,
+        reason: settlementReason.trim(),
+        expectedCompletedEmi: financials.completedEmis,
+        expectedRemainingEmi: financials.remainingEmis,
+        expectedEmiAmount: financials.emiAmount,
+        expectedVersion: settlementLoan.version,
+      }
+    );
+
+    // Reject responses from previous sessions
+    if (!isCurrentSession(sessionToken, sessionId)) {
+      return;
+    }
+
+    const closedLoan = response.data;
+    const closedFinancials = getLoanFinancials(closedLoan);
+
+    if (
+      closedLoan._id !== settlementLoan.loanId ||
+      !closedFinancials.isSettled ||
+      !closedFinancials.isClosed ||
+      closedFinancials.outstandingAmount !== 0 ||
+      closedFinancials.settlementAmount !== settlementPreview.amount ||
+      closedFinancials.completedEmis !== financials.completedEmis ||
+      closedFinancials.cancelledEmis !== financials.remainingEmis ||
+      closedFinancials.waivedAmount !== settlementPreview.waivedAmount ||
+      closedFinancials.actualReceived !== settlementPreview.actualReceived
+    ) {
+      throw new Error("Unexpected settlement response.");
+    }
+
+    setSettlementLoan(null);
+    setSettlementReview(false);
+    setSettlementAmount("");
+    setSettlementReason("");
+    setOpenHistory(null);
+
+    onSettlementSuccess?.(closedLoan);
+
+refresh();
+
+  } catch (error) {
+    if (!isCurrentSession(sessionToken, sessionId)) {
+      return;
+    }
+
+    const status = error.response?.status;
+
+    setSettlementLoan(null);
+    setSettlementReview(false);
+
+    if (status === 409) {
+      alert(
+        "Loan details have changed or the loan is already closed. Please review the updated records."
+      );
+    } else if (status === 400) {
+      alert(
+        error.response?.data?.message ||
+        "Invalid settlement details."
+      );
+    } else if (status === 404) {
+      alert("Loan not found. Please review the updated loan list.");
+    } else {
+      alert(
+        "Unable to confirm settlement. Refresh and verify the loan status before attempting another settlement."
+      );
+    }
+
+    refresh();
+
+  } finally {
+    mutationRef.current = false;
+    setSettlementSubmitting(false);
+  }
+};
+
+const openPaymentConfirmation = (tx) => {
+  if (
+  mutationRef.current ||
+  paymentSubmitting ||
+  settlementSubmitting ||
+  settlementLoan ||
+  tx.loan_settlement ||
+  !isCurrentSession(sessionToken, sessionId)
+) {
     return;
   }
 
@@ -183,8 +465,17 @@ refresh();
 };
 
   const renderCard = (tx) => {
+  if (tx.loan_settlement) {
+    return (
+      <SettledLoanCard
+        key={tx._id}
+        loan={tx}
+        onMoreDetails={setOpenHistory}
+      />
+    );
+  }
 
-    const paidMonths = tx.completed_emi || 0;
+  const paidMonths = tx.completed_emi || 0;
 
     const totalMonths = tx.loan_duration || 1;
 
@@ -699,9 +990,18 @@ refresh();
         </div>
       )}
 
-      {openHistory &&
-        (() => {
-          const analytics = openHistory?.emi_history || [];
+      {openHistory?.loan_settlement &&
+  isCurrentSession(sessionToken, sessionId) && (
+    <SettledLoanHistory
+      loan={openHistory}
+      onClose={() => setOpenHistory(null)}
+    />
+  )}
+
+{openHistory &&
+  !openHistory.loan_settlement &&
+  (() => {
+    const analytics = openHistory?.emi_history || [];
 
           let totalPaid = 0;
 
@@ -1418,6 +1718,30 @@ refresh();
                   <p>No EMI history found</p>
                 )}
 
+                {openHistory.status !== "paid" &&
+  !openHistory.loan_settlement &&
+  openHistory.remaining_emi > 0 && (
+    <button
+      type="button"
+      disabled={settlementSubmitting || paymentSubmitting}
+      onClick={() => openSettlementDialog(openHistory)}
+      style={{
+        width: "100%",
+        marginTop: 20,
+        padding: 14,
+        border: "1px solid #fecaca",
+        borderRadius: 12,
+        background: "#fee2e2",
+        color: "#b91c1c",
+        fontWeight: "bold",
+        fontSize: 15,
+        cursor: "pointer",
+      }}
+    >
+      Close Loan
+    </button>
+)}
+
                 <button
                   onClick={() => setDeleteLoanId(openHistory._id)}
                   style={{
@@ -1555,6 +1879,414 @@ refresh();
           </div>
         </div>
       )}
+
+      {/* LOAN SETTLEMENT DIALOG */}
+<Dialog
+  open={Boolean(settlementLoan)}
+  onClose={() => {
+    if (!settlementSubmitting && !mutationRef.current) {
+      setSettlementLoan(null);
+      setSettlementReview(false);
+    }
+  }}
+  fullWidth
+  maxWidth="sm"
+  aria-labelledby="settlement-dialog-title"
+  slotProps={{
+    paper: {
+      sx: {
+        borderRadius: "20px",
+        margin: { xs: "12px", sm: "24px" },
+        width: {
+          xs: "calc(100% - 24px)",
+          sm: "100%",
+        },
+      },
+    },
+  }}
+>
+  {settlementLoan && (
+    <>
+      <DialogTitle
+        id="settlement-dialog-title"
+        sx={{
+          background:
+            "linear-gradient(135deg,#991b1b,#dc2626)",
+          color: "white",
+          textAlign: "center",
+          fontWeight: 800,
+        }}
+      >
+        {settlementReview
+          ? "Review Loan Settlement"
+          : "Close Loan"}
+      </DialogTitle>
+
+      <DialogContent
+        sx={{
+          padding: { xs: "16px", sm: "24px" },
+          overflowY: "auto",
+        }}
+      >
+        <div
+          style={{
+            background: "#f5f3ff",
+            borderRadius: 14,
+            padding: 16,
+            marginTop: 16,
+            marginBottom: 16,
+            overflowWrap: "anywhere",
+          }}
+        >
+          <h3
+            style={{
+              margin: "0 0 14px",
+              color: "#4527a0",
+            }}
+          >
+            {settlementLoan.personName}
+          </h3>
+
+          {[
+            [
+              "Principal",
+              formatSettlementMoney(
+                settlementLoan.financials.principal
+              ),
+            ],
+            [
+              "Scheduled Repayment",
+              formatSettlementMoney(
+                settlementLoan.financials.scheduledRepayment
+              ),
+            ],
+            [
+              "EMIs Paid",
+              `${settlementLoan.financials.completedEmis} / ${settlementLoan.financials.duration}`,
+            ],
+            [
+              "EMI Amount Received",
+              formatSettlementMoney(
+                settlementLoan.financials.emiPaidAmount
+              ),
+            ],
+            [
+              "Penalty Received",
+              formatSettlementMoney(
+                settlementLoan.financials.penaltyPaidAmount
+              ),
+            ],
+            [
+              "Outstanding Balance",
+              formatSettlementMoney(
+                settlementLoan.financials.outstandingAmount
+              ),
+            ],
+          ].map(([label, value]) => (
+            <div
+              key={label}
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                flexWrap: "wrap",
+                gap: 8,
+                marginBottom: 10,
+                fontSize: 14,
+              }}
+            >
+              <span style={{ color: "#64748b" }}>
+                {label}
+              </span>
+              <b>{value}</b>
+            </div>
+          ))}
+        </div>
+
+        <label
+          htmlFor="settlement-amount"
+          style={{
+            display: "block",
+            fontWeight: 700,
+            marginBottom: 8,
+          }}
+        >
+          Settlement Amount (₹)
+        </label>
+
+        <input
+          id="settlement-amount"
+          type="number"
+          inputMode="decimal"
+          min="0"
+          max={
+            settlementLoan.financials.outstandingAmount
+          }
+          step="0.01"
+          value={settlementAmount}
+          disabled={
+            settlementReview || settlementSubmitting
+          }
+          onChange={(e) =>
+            setSettlementAmount(e.target.value)
+          }
+          style={{
+            width: "100%",
+            padding: 14,
+            fontSize: 18,
+            fontWeight: 700,
+            border: settlementError
+              ? "1px solid #dc2626"
+              : "1px solid #cbd5e1",
+            borderRadius: 12,
+            boxSizing: "border-box",
+          }}
+        />
+
+        <p
+          style={{
+            fontSize: 12,
+            color: "#64748b",
+            marginTop: 6,
+          }}
+        >
+          Allowed: ₹0 to{" "}
+          {formatSettlementMoney(
+            settlementLoan.financials.outstandingAmount
+          )}
+        </p>
+
+        {settlementError && (
+          <p
+            role="alert"
+            style={{
+              color: "#dc2626",
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            {settlementError}
+          </p>
+        )}
+
+        {settlementPreview && (
+          <div
+            style={{
+              background: "#f0fdf4",
+              border: "1px solid #bbf7d0",
+              borderRadius: 14,
+              padding: 16,
+              marginBottom: 16,
+            }}
+          >
+            {[
+              [
+                "Settlement Amount",
+                formatSettlementMoney(
+                  settlementPreview.amount
+                ),
+                "#15803d",
+              ],
+              [
+                "Waived Amount",
+                formatSettlementMoney(
+                  settlementPreview.waivedAmount
+                ),
+                "#d97706",
+              ],
+              [
+                "Total Actual Repayment",
+                formatSettlementMoney(
+                  settlementPreview.actualRepayment
+                ),
+                "#334155",
+              ],
+              [
+                "Total Received (Including Penalty)",
+                formatSettlementMoney(
+                  settlementPreview.actualReceived
+                ),
+                "#15803d",
+              ],
+              [
+                "Final Profit / Loss",
+                formatSettlementMoney(
+                  settlementPreview.finalProfitLoss
+                ),
+                settlementPreview.finalProfitLoss >= 0
+                  ? "#15803d"
+                  : "#dc2626",
+              ],
+              [
+                "EMIs Cancelled",
+                settlementPreview.cancelledEmis,
+                "#d97706",
+              ],
+              [
+                "Remaining Balance",
+                formatSettlementMoney(0),
+                "#15803d",
+              ],
+            ].map(([label, value, color]) => (
+              <div
+                key={label}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
+                  gap: 8,
+                  marginBottom: 12,
+                  fontSize: 14,
+                }}
+              >
+                <span style={{ color: "#475569" }}>
+                  {label}
+                </span>
+
+                <b style={{ color }}>
+                  {value}
+                </b>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <label
+          htmlFor="settlement-reason"
+          style={{
+            display: "block",
+            fontWeight: 700,
+            marginBottom: 8,
+          }}
+        >
+          Reason (Optional)
+        </label>
+
+        <textarea
+          id="settlement-reason"
+          rows={3}
+          maxLength={500}
+          value={settlementReason}
+          disabled={
+            settlementReview || settlementSubmitting
+          }
+          placeholder="Enter settlement reason..."
+          onChange={(e) =>
+            setSettlementReason(e.target.value)
+          }
+          style={{
+            width: "100%",
+            padding: 12,
+            borderRadius: 12,
+            border: "1px solid #cbd5e1",
+            boxSizing: "border-box",
+            resize: "vertical",
+            fontFamily: "inherit",
+          }}
+        />
+
+        <div
+          style={{
+            textAlign: "right",
+            fontSize: 12,
+            color: "#64748b",
+            marginBottom: 16,
+          }}
+        >
+          {settlementReason.length}/500
+        </div>
+
+        <div
+          style={{
+            background: "#fffbeb",
+            border: "1px solid #fde68a",
+            borderRadius: 12,
+            padding: 14,
+            color: "#92400e",
+            fontSize: 13,
+            lineHeight: 1.7,
+          }}
+        >
+          <b>Important</b>
+
+          <div>
+            Closing this loan will cancel all remaining
+            EMIs and prevent further EMI payments.
+            Previous payment history will be preserved.
+            The waived amount will not be recorded as
+            money received.
+          </div>
+        </div>
+      </DialogContent>
+
+      <DialogActions
+        sx={{
+          padding: "16px",
+          gap: 1,
+          flexDirection: {
+            xs: "column-reverse",
+            sm: "row",
+          },
+          "& > :not(style) ~ :not(style)": {
+            marginLeft: 0,
+          },
+        }}
+      >
+        <Button
+          fullWidth
+          variant="outlined"
+          disabled={settlementSubmitting}
+          onClick={() => {
+            if (settlementReview) {
+              setSettlementReview(false);
+            } else {
+              setSettlementLoan(null);
+            }
+          }}
+          sx={{
+            borderRadius: "12px",
+            textTransform: "none",
+            padding: "12px",
+          }}
+        >
+          {settlementReview ? "Back" : "Cancel"}
+        </Button>
+
+        <Button
+          fullWidth
+          variant="contained"
+          disabled={
+  !settlementPreview ||
+  settlementSubmitting ||
+  paymentSubmitting
+}
+onClick={() => {
+  if (settlementReview) {
+    confirmLoanSettlement();
+  } else {
+    setSettlementReview(true);
+  }
+}}
+          sx={{
+            borderRadius: "12px",
+            background: "#dc2626",
+            textTransform: "none",
+            fontWeight: 700,
+            padding: "12px",
+            "&:hover": {
+              background: "#b91c1c",
+            },
+          }}
+        >
+          {settlementSubmitting
+  ? "Closing Loan..."
+  : settlementReview
+    ? "Confirm & Close Loan"
+    : "Review & Close Loan"}
+        </Button>
+      </DialogActions>
+    </>
+  )}
+</Dialog>
       {/* EMI PAYMENT CONFIRMATION */}
 <Dialog
   open={Boolean(paymentConfirmation)}

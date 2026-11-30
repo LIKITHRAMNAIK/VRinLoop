@@ -28,6 +28,11 @@ router.delete(
 // router.get('/transactions', controller.getTransactions);
 router.put("/loan-emi/:id", authMiddleware, transactionController.payLoanEmi);
 router.put(
+  "/close-loan/:id",
+  authMiddleware,
+  transactionController.closeLoan,
+);
+router.put(
   "/loan-history-date",
   authMiddleware,
   transactionController.updateLoanHistoryDate,

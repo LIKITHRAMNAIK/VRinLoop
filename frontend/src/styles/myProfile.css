@@ -1,0 +1,25 @@
+.mp-page{--mp-navy:#243247;--mp-border:#dce1e7;min-height:100vh;width:100%;min-width:0;box-sizing:border-box;padding:30px 30px 30px 95px;background:#f5f6f8;color:#243247;font-family:Arial,sans-serif;display:grid;gap:20px;align-content:start;overflow-wrap:anywhere}
+.mp-page *{box-sizing:border-box}
+.mp-page h1,.mp-page h2,.mp-page p{margin:0}
+.mp-page p{color:#64748b;line-height:1.5;font-size:14px}
+.mp-heading{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.mp-heading h1{font-size:30px;margin-bottom:6px}
+.mp-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.mp-page .mp-actions button,.mp-page .mp-identity button,.mp-page .mp-record button,.mp-page .mp-notice button,.mp-page .mp-dialog>button{border:1px solid #cbd5e1;background:#fff;color:#243247;border-radius:7px;padding:11px 16px;font-size:14px;font-weight:600;cursor:pointer;min-height:42px}
+.mp-page button.mp-primary{background:var(--mp-navy);color:#fff;border-color:var(--mp-navy)}
+.mp-page button:disabled{opacity:.5;cursor:not-allowed}
+.mp-page button:focus-visible,.mp-page input:focus-visible{outline:2px solid #54749a;outline-offset:2px}
+.mp-account-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:20px}
+.mp-panel{min-width:0;background:#fff;border:1px solid var(--mp-border);border-radius:10px;overflow:hidden}
+.mp-identity{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:14px;padding:26px}
+.mp-identity h2{font-size:22px}.mp-identity button{width:100%;max-width:240px}
+.mp-avatar{width:100px;height:100px;object-fit:cover;border-radius:50%;border:3px solid #e2e8f0;display:block;margin:0 auto}
+.mp-page .mp-section-title{background:var(--mp-navy);color:#fff;padding:14px 20px;font-size:17px;font-weight:600}
+.mp-details{margin:0;padding:4px 20px}.mp-details>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;padding:16px 0;border-bottom:1px solid #e5e7eb}.mp-details>div:last-child{border:0}.mp-details dt{color:#64748b;font-size:14px}.mp-details dd{margin:0;font-weight:600;font-size:14px}
+.mp-body{padding:18px 20px;min-width:0}.mp-body p{margin-top:5px}
+.mp-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:12px;padding:18px}
+.mp-metric{border:1px solid var(--mp-border);border-radius:7px;padding:16px;min-width:0;display:grid;gap:10px;align-content:start}.mp-metric span{font-size:13px;color:#64748b}.mp-metric strong{font-size:21px;font-variant-numeric:tabular-nums}
+.mp-page .mp-note{padding:0 18px 18px;font-size:12px}.mp-notice{border:1px solid #d6b778;background:#fff9eb;padding:14px;border-radius:8px}
+.mp-record-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.mp-record{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 0;border-bottom:1px solid #e5e7eb;min-width:0}.mp-record:last-child{border-bottom:0}.mp-record>div{min-width:0}.mp-record>div:last-child{text-align:right}.mp-record strong{font-size:14px}.mp-record button{flex-shrink:0}
+.mp-overlay{position:fixed;inset:0;z-index:10000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}.mp-dialog{width:min(100%,460px);max-height:85vh;max-height:85dvh;overflow:auto;background:white;border-radius:12px;padding:24px;display:grid;gap:16px}.mp-dialog label{display:grid;gap:6px;font-size:14px;font-weight:600}.mp-dialog label input{width:100%;min-width:0;padding:12px;border:1px solid #cbd5e1;border-radius:6px;font-size:16px}.mp-dialog .mp-actions{justify-content:flex-end}
+@media(max-width:767px){.mp-page{padding:64px 12px 24px;gap:14px}.mp-heading h1{font-size:25px}.mp-account-grid,.mp-record-grid{grid-template-columns:minmax(0,1fr);gap:14px}.mp-heading .mp-actions{width:100%}.mp-heading .mp-actions button{flex:1 1 120px}.mp-metrics{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px;gap:8px}.mp-metric{padding:12px}.mp-metric strong{font-size:17px}.mp-page .mp-section-title{padding:12px 14px}.mp-body,.mp-details{padding:12px 14px}.mp-dialog{padding:18px}.mp-record{flex-wrap:wrap}.mp-details>div{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}}

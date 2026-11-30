@@ -67,6 +67,23 @@ let activeToken =
 
 let invalidated = initialRecord === null;
 
+let loginTransitionRevision = null;
+
+export const isLoginTransitionPending = () => {
+  const record = safeReadSession();
+
+  return Boolean(
+    invalidated &&
+    loginTransitionRevision &&
+    record?.revision === loginTransitionRevision &&
+    record.session?.sessionId &&
+    isValidSession(
+      record.session.token,
+      record.session.user
+    )
+  );
+};
+
 // ================= LEGACY STORAGE CLEANUP =================
 
 const clearLegacyStorage = () => {
@@ -160,11 +177,15 @@ export const saveSession = async (
     user,
   };
 
-  await writeSession(snapshot.revision, session);
+  const savedRecord = await writeSession(
+  snapshot.revision,
+  session
+);
 
-  invalidated = true;
+invalidated = true;
+loginTransitionRevision = savedRecord.revision;
 
-  clearLegacyStorage();
+clearLegacyStorage();
 };
 
 // ================= GET SESSION USER =================
@@ -238,8 +259,9 @@ export const clearSession = async () => {
   const record = safeReadSession();
 
   invalidated = true;
+loginTransitionRevision = null;
 
-  activeSessionId = null;
+activeSessionId = null;
   activeToken = null;
 
   sessionStorage.removeItem("alertShownTime");

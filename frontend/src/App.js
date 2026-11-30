@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import {
   getSessionId,
   getSessionSnapshot,
+  isLoginTransitionPending,
   logout,
 } from "./utils/session";
 
@@ -64,7 +65,15 @@ function AppContent() {
     const syncSession = () => {
       if (redirecting) return;
 
-      const currentSessionId = getSessionId();
+// Allow an intentional login navigation to finish.
+// Never render protected data from the old document.
+if (isLoginTransitionPending()) {
+  setSessionBlocked(true);
+  setSessionId(null);
+  return;
+}
+
+const currentSessionId = getSessionId();
 
       const snapshot = getSessionSnapshot();
 

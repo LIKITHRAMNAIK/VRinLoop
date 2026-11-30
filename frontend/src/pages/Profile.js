@@ -1,4 +1,10 @@
-import React, { useEffect, useState, useCallback } from "react";
+import React, {
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+  useLayoutEffect,
+} from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import API from "../services/api";
 import NormalProfile from "./NormalProfile";
@@ -6,6 +12,10 @@ import RotationProfile from "./RotationProfile";
 import { formatCurrency } from "../utils/format";
 import LoanProfile from "./LoanProfile";
 import LoanPaymentSuccess from "../components/LoanPaymentSuccess";
+import { getLoanSummary } from "../utils/loanSummary";
+import LoanFinancialSummary from "../components/LoanFinancialSummary";
+import LoanSettlementSuccess from "../components/LoanSettlementSuccess";
+import { getLoanFinancials } from "../utils/loanFinancials";
 import {
   getToken,
   getSessionId,
@@ -16,7 +26,24 @@ function Profile() {
   const { name } = useParams();
   const navigate = useNavigate();
 
-  const [data, setData] = useState([]);
+  const [profileResult, setProfileResult] = useState(null);
+
+const requestRef = useRef(null);
+const activeProfileRef = useRef(null);
+
+const profileIdentity = React.useMemo(
+  () => ({ name }),
+  [name]
+);
+
+useLayoutEffect(() => {
+  activeProfileRef.current = profileIdentity;
+
+  return () => {
+    activeProfileRef.current = null;
+    requestRef.current?.abort();
+  };
+}, [profileIdentity]);
   const [profileFilter, setProfileFilter] = useState("all");
   const [filter, setFilter] = useState("pending");
 
@@ -27,9 +54,30 @@ function Profile() {
 const [sessionId] = useState(getSessionId);
 
 const [loanPaymentResult, setLoanPaymentResult] = useState(null);
+const [loanSettlementResult, setLoanSettlementResult] = useState(null);
+
+const handleLoanSettlementSuccess = (loan) => {
+  if (
+    activeProfileRef.current !== profileIdentity ||
+    !isCurrentSession(sessionToken, sessionId) ||
+    !loan
+  ) {
+    return;
+  }
+
+  setLoanSettlementResult({
+    name,
+    sessionId,
+    loan,
+  });
+};
 
 const handleLoanPaymentSuccess = (loan) => {
-  if (!isCurrentSession(sessionToken, sessionId)) {
+  if (
+    activeProfileRef.current !== profileIdentity ||
+    !isCurrentSession(sessionToken, sessionId) ||
+    !loan
+  ) {
     return;
   }
 
@@ -42,30 +90,79 @@ const handleLoanPaymentSuccess = (loan) => {
   });
 };
 
-  const fetchData = useCallback(() => {
-  if (!isCurrentSession(sessionToken, sessionId)) {
+  const fetchData = useCallback(async () => {
+  if (
+    activeProfileRef.current !== profileIdentity ||
+    !isCurrentSession(sessionToken, sessionId)
+  ) {
     return;
   }
 
-  API.get(`/person/${encodeURIComponent(name)}`)
-    .then((res) => {
-      if (!isCurrentSession(sessionToken, sessionId)) {
-        return;
-      }
+  requestRef.current?.abort();
 
-      const list = res.data.transactions || [];
-      setData(list);
-    })
-    .catch((err) => {
-      if (isCurrentSession(sessionToken, sessionId)) {
-        console.log(err);
-      }
+  const controller = new AbortController();
+  requestRef.current = controller;
+
+  const isValidRequest = () =>
+    activeProfileRef.current === profileIdentity &&
+    !controller.signal.aborted &&
+    requestRef.current === controller &&
+    isCurrentSession(sessionToken, sessionId);
+
+  try {
+    const res = await API.get(
+      `/person/${encodeURIComponent(name)}`,
+      { signal: controller.signal }
+    );
+
+    if (!isValidRequest()) {
+      return;
+    }
+
+    if (!Array.isArray(res.data.transactions)) {
+      throw new Error("Invalid profile response.");
+    }
+
+    setProfileResult({
+      name,
+      sessionId,
+      data: res.data.transactions,
+      error: "",
     });
-}, [name, sessionToken, sessionId]);
+  } catch {
+    if (!isValidRequest()) {
+      return;
+    }
+
+    setProfileResult({
+      name,
+      sessionId,
+      data: [],
+      error: "Unable to load profile. Please try again.",
+    });
+  }
+}, [name, sessionToken, sessionId, profileIdentity]);
 
 useEffect(() => {
+  setProfileResult(null);
+setLoanPaymentResult(null);
+setLoanSettlementResult(null);
+
   fetchData();
+
+  return () => {
+    requestRef.current?.abort();
+  };
 }, [fetchData]);
+
+const currentProfile =
+  isCurrentSession(sessionToken, sessionId) &&
+  profileResult?.name === name &&
+  profileResult?.sessionId === sessionId
+    ? profileResult
+    : null;
+
+const data = currentProfile?.data || [];
 
   const normalData = data.filter((tx) => tx.transaction_type === "normal");
 
@@ -83,39 +180,36 @@ useEffect(() => {
     profileFilter === "all" || profileFilter === "loan" ? loanData : [];
 
   let incoming = 0;
-  let outgoing = 0;
+let outgoing = 0;
+let financialSummaryComplete = true;
 
-  let totalLoanBalance = 0;
+let loanSummary = null;
 
-  let totalLoanEmisPaid = 0;
+try {
+  loanSummary = getLoanSummary(loanData);
+} catch {
+  loanSummary = null;
+}
 
-  let totalLoanPenalty = 0;
+financialSummaryComplete = loanSummary?.isComplete === true;
 
-  let totalLateEmis = 0;
+const totalLoanBalance = loanSummary?.outstandingAmount ?? 0;
+const totalLoanEmisPaid = loanSummary?.completedEmis ?? 0;
+const totalPendingEmis = loanSummary?.remainingEmis ?? 0;
+const totalLoanPenalty = loanSummary?.penaltyPaidAmount ?? 0;
 
-  let totalAdvanceEmis = 0;
+let totalLateEmis = 0;
 
-  let totalPendingEmis = 0;
-
+if (financialSummaryComplete) {
   loanData.forEach((tx) => {
-    totalLoanBalance += (tx.remaining_emi || 0) * (tx.emi_amount || 0);
-
-    totalLoanEmisPaid += tx.completed_emi || 0;
-
-    totalPendingEmis += tx.remaining_emi || 0;
-
     tx.emi_history?.forEach((emi) => {
-      totalLoanPenalty += emi.penalty_amount || 0;
-
       if (emi.status === "late") {
         totalLateEmis++;
       }
 
-      if (emi.status === "advance") {
-        totalAdvanceEmis++;
-      }
     });
   });
+}
   const today = new Date();
 
   today.setHours(0, 0, 0, 0);
@@ -190,56 +284,59 @@ useEffect(() => {
   });
 
   const finalFilteredLoanData = filteredLoanData.filter((tx) => {
-    const dueDate = new Date(tx.next_due_date);
+  const isSettled = Boolean(tx.loan_settlement);
+  const isClosed = tx.status === "paid" || isSettled;
 
-    dueDate.setHours(0, 0, 0, 0);
+  const dueDate = new Date(tx.due_date);
+  dueDate.setHours(0, 0, 0, 0);
 
-    const today = new Date();
+  const overdue =
+    !isClosed &&
+    tx.remaining_emi > 0 &&
+    dueDate < today;
 
-    today.setHours(0, 0, 0, 0);
+  const partial =
+    !isClosed &&
+    tx.completed_emi > 0 &&
+    tx.remaining_emi > 0;
 
-    const overdue = tx.status !== "paid" && dueDate < today;
+  if (loanFilter === "pending") {
+    return !isClosed;
+  }
 
-    const paidLate =
-      tx.status === "paid" &&
-      tx.last_paid_date &&
-      new Date(tx.last_paid_date) > dueDate;
+  if (loanFilter === "paid") {
+    return isClosed && !isSettled;
+  }
 
-    const partial = tx.paid_months > 0 && tx.paid_months < tx.duration_months;
+  if (loanFilter === "settled") {
+    return isSettled;
+  }
 
-    if (loanFilter === "pending") {
-      return tx.status !== "paid";
-    }
+  if (loanFilter === "partial") {
+    return partial;
+  }
 
-    if (loanFilter === "paid") {
-      return tx.status === "paid";
-    }
+  if (loanFilter === "due") {
+    return overdue;
+  }
 
-    if (loanFilter === "partial") {
-      return partial;
-    }
+  return true;
+});
 
-    if (loanFilter === "due") {
-      return overdue || paidLate;
-    }
-
-    return true;
-  });
-
-  const totalLoanHistory = totalLoanEmisPaid + totalLateEmis + totalAdvanceEmis;
 
   const globalRiskScore =
-    totalLoanHistory === 0
-      ? 100
-      : Math.max(
-          0,
-
+  !financialSummaryComplete || totalLoanEmisPaid === 0
+    ? null
+    : Math.max(
+        0,
+        Math.min(
+          100,
           Math.round(
-            ((totalLoanEmisPaid + totalAdvanceEmis) /
-              (totalLoanHistory + totalLateEmis)) *
-              100,
-          ),
-        );
+            ((totalLoanEmisPaid - totalLateEmis) /
+              totalLoanEmisPaid) * 100
+          )
+        )
+      );
 
   const activities = [];
 
@@ -253,10 +350,11 @@ useEffect(() => {
           : tx.principal_amount;
 
     if (
-      tx.status === "paid" &&
-      tx.paid_date &&
-      !(tx.transaction_type === "normal" && tx.installments?.length > 0)
-    ) {
+  tx.status === "paid" &&
+  tx.paid_date &&
+  tx.transaction_type !== "loan" &&
+  !(tx.transaction_type === "normal" && tx.installments?.length > 0)
+) {
       const paidDate = new Date(tx.paid_date);
 
       const latestDueDate =
@@ -343,20 +441,17 @@ useEffect(() => {
     }
     // ================= LOAN =================
 
-    if (tx.transaction_type === "loan") {
-      const remainingLoanAmount =
-        (tx.remaining_emi || 0) * (tx.emi_amount || 0);
+if (tx.transaction_type === "loan") {
+  try {
+    const financials = getLoanFinancials(tx);
 
-      if (tx.status !== "paid") {
-        if (tx.type === "incoming") {
-          incoming += remainingLoanAmount;
-        } else {
-          outgoing += remainingLoanAmount;
-        }
-      }
+    incoming += financials.outstandingAmount;
+  } catch {
+    financialSummaryComplete = false;
+  }
 
-      return;
-    }
+  return;
+}
 
     // ================= ROTATION =================
 
@@ -432,64 +527,55 @@ useEffect(() => {
   data.forEach((tx) => {
     // ================= LOAN EMI HISTORY =================
 
-    if (tx.transaction_type === "loan" && tx.emi_history?.length > 0) {
-      tx.emi_history.forEach((emi) => {
-        activities.push({
-          penalty: emi.penalty_amount || 0,
+if (tx.transaction_type === "loan") {
+  tx.emi_history?.forEach((emi) => {
+    activities.push({
+      penalty: emi.penalty_amount || 0,
 
-          type: "loan_emi",
+      type: "loan_emi",
 
-          title:
-            // ✅ FINAL EMI COMPLETED
+      title:
+        emi.status === "late"
+          ? `Loan EMI #${emi.month_number} Late Paid (${emi.late_days || 0} days)`
+          : emi.status === "advance"
+            ? `Loan EMI #${emi.month_number} Advance Paid`
+            : `Loan EMI #${emi.month_number} Paid`,
 
-            tx.status === "paid" && emi.month_number === tx.loan_duration
-              ? `🎉 ${tx.person_name} Loan Completed`
-              : emi.status === "late"
-                ? `Loan EMI #${emi.month_number} Late Paid (${emi.late_days || 0} day${(emi.late_days || 0) > 1 ? "s" : ""})`
-                : emi.status === "advance"
-                  ? `Loan EMI #${emi.month_number} Advance Paid`
-                  : `Loan EMI #${emi.month_number} Paid`,
+      amount: emi.amount,
 
-          amount:
-            tx.status === "paid" && emi.month_number === tx.loan_duration
-              ? tx.principal_amount
-              : emi.amount,
+      date: emi.paid_date,
 
-          date: emi.paid_date,
+      color:
+        emi.status === "late"
+          ? "#dc2626"
+          : emi.status === "advance"
+            ? "#16a34a"
+            : "#2563eb",
 
-          color:
-            tx.status === "paid" && emi.month_number === tx.loan_duration
-              ? "#16a34a"
-              : emi.status === "late"
-                ? "#dc2626"
-                : emi.status === "advance"
-                  ? "#16a34a"
-                  : "#2563eb",
+      emiStatus: emi.status,
+    });
+  });
 
-          emiStatus: emi.status,
-        });
-      });
-    }
+  // ================= LOAN SETTLEMENT =================
 
-    // ================= LOAN COMPLETED =================
+  if (tx.loan_settlement) {
+    try {
+      const financials = getLoanFinancials(tx);
 
-    if (
-      tx.transaction_type === "loan" &&
-      tx.status === "paid" &&
-      tx.paid_date
-    ) {
       activities.push({
-        type: "loan_completed",
-
-        title: ` ${tx.person_name} Loan Completed`,
-
-        amount: tx.principal_amount,
-
-        date: tx.paid_date,
-
-        color: "#16a34a",
+        type: "loan_settled",
+        title: `${tx.person_name} Loan Settled`,
+        amount: financials.settlementAmount,
+        waivedAmount: financials.waivedAmount,
+        cancelledEmis: financials.cancelledEmis,
+        date: financials.settlementDate,
+        color: "#7c3aed",
       });
+    } catch {
+      financialSummaryComplete = false;
     }
+  }
+}
 
     // ================= ROTATION EXTENSIONS =================
 
@@ -643,13 +729,13 @@ useEffect(() => {
 
     // LOAN
 
-    if (tx.transaction_type === "loan") {
-      tx.emi_history?.forEach((emi) => {
-        if (new Date(emi.paid_date) > new Date(tx.due_date)) {
-          lateCount++;
-        }
-      });
+if (tx.transaction_type === "loan") {
+  tx.emi_history?.forEach((emi) => {
+    if (emi.status === "late") {
+      lateCount++;
     }
+  });
+}
 
     if (lateCount >= 3) {
       alerts.push({
@@ -668,6 +754,33 @@ useEffect(() => {
   return null;
 }
 
+if (!currentProfile || currentProfile.error) {
+  return (
+    <div style={{ padding: 25, textAlign: "center" }}>
+
+      <LoanSettlementSuccess
+        loan={
+          loanSettlementResult?.name === name &&
+          loanSettlementResult?.sessionId === sessionId
+            ? loanSettlementResult.loan
+            : null
+        }
+        onClose={() => setLoanSettlementResult(null)}
+      />
+
+      <p role={currentProfile?.error ? "alert" : "status"}>
+        {currentProfile?.error || "Loading profile..."}
+      </p>
+
+      {currentProfile?.error && (
+        <button onClick={fetchData}>
+          Retry
+        </button>
+      )}
+    </div>
+  );
+}
+
 return (
   <div style={{ padding: 20 }}>
     <LoanPaymentSuccess
@@ -676,8 +789,18 @@ return (
       onClose={() => setLoanPaymentResult(null)}
     />
 
+    <LoanSettlementSuccess
+      loan={
+        loanSettlementResult?.name === name &&
+        loanSettlementResult?.sessionId === sessionId
+          ? loanSettlementResult.loan
+          : null
+      }
+      onClose={() => setLoanSettlementResult(null)}
+    />
+
     <button
-        onClick={() => navigate("/")}
+      onClick={() => navigate("/")}
         style={{
           marginBottom: 15,
           padding: "8px 14px",
@@ -1136,7 +1259,9 @@ return (
           </div>
 
           <button
-            onClick={() => navigate(`/loan-analytics/${name}`)}
+            onClick={() =>
+  navigate(`/loan-analytics/${encodeURIComponent(name)}`)
+}
             style={{
               background: "linear-gradient(135deg,#5E35B1,#7C3AED)",
               color: "white",
@@ -1158,23 +1283,30 @@ return (
                 borderRadius: 14,
 
                 background:
-                  globalRiskScore >= 80
-                    ? "#dcfce7"
-                    : globalRiskScore >= 50
-                      ? "#fef9c3"
-                      : "#fee2e2",
+  globalRiskScore === null
+    ? "#f1f5f9"
+    : globalRiskScore >= 80
+      ? "#dcfce7"
+      : globalRiskScore >= 50
+        ? "#fef9c3"
+        : "#fee2e2",
 
-                color:
-                  globalRiskScore >= 80
-                    ? "#16a34a"
-                    : globalRiskScore >= 50
-                      ? "#ca8a04"
-                      : "#dc2626",
+color:
+  globalRiskScore === null
+    ? "#64748b"
+    : globalRiskScore >= 80
+      ? "#16a34a"
+      : globalRiskScore >= 50
+        ? "#ca8a04"
+        : "#dc2626",
 
                 fontWeight: "bold",
               }}
             >
-              Risk Score: {globalRiskScore}%
+              On-Time Payment Rate:{" "}
+{globalRiskScore === null
+  ? "Unavailable"
+  : `${globalRiskScore}%`}
             </div>
           )}
         </div>
@@ -1306,7 +1438,8 @@ return (
 
           {/* PENALTY */}
 
-          {filteredLoanData.length > 0 && totalLoanPenalty > 0 && (
+          {filteredLoanData.length > 0 &&
+  (!financialSummaryComplete || totalLoanPenalty > 0) && (
             <div
               style={{
                 background: "#fef2f2",
@@ -1491,6 +1624,16 @@ return (
           </div>
         </div>
       </div>
+
+      {!financialSummaryComplete && (
+  <div className="loan-financial-warning" role="alert">
+    Loan financial totals require verification.
+  </div>
+)}
+
+{filteredLoanData.length > 0 && (
+  <LoanFinancialSummary summary={loanSummary} />
+)}
 
       {/* NORMAL */}
       {filteredNormalData.length > 0 && (
@@ -1919,12 +2062,11 @@ return (
                       }}
                     >
                       <option value="all">All</option>
-
-                      <option value="pending">Pending</option>
-
-                      <option value="paid">Paid</option>
-
-                      <option value="due">Due</option>
+<option value="pending">Pending</option>
+<option value="paid">Paid</option>
+<option value="settled">Settled</option>
+<option value="partial">Partial</option>
+<option value="due">Due</option>
                     </select>
 
                     <div
@@ -1943,7 +2085,7 @@ return (
                           fontWeight: "bold",
                         }}
                       >
-                        Total: {finalFilteredLoanData.length}
+                        Total: {filteredLoanData.length}
                       </div>
 
                       <div
@@ -1957,11 +2099,27 @@ return (
                       >
                         Paid:{" "}
                         {
-                          finalFilteredLoanData.filter(
-                            (tx) => tx.status === "paid",
-                          ).length
+                          filteredLoanData.filter(
+  (tx) => tx.status === "paid" && !tx.loan_settlement,
+).length
                         }
                       </div>
+                      <div
+  style={{
+    background: "#f3e8ff",
+    color: "#7c3aed",
+    padding: "10px 16px",
+    borderRadius: 14,
+    fontWeight: "bold",
+  }}
+>
+  Settled:{" "}
+  {
+    filteredLoanData.filter(
+      (tx) => Boolean(tx.loan_settlement),
+    ).length
+  }
+</div>
 
                       <div
                         style={{
@@ -1974,11 +2132,13 @@ return (
                       >
                         Partial:{" "}
                         {
-                          finalFilteredLoanData.filter(
-                            (tx) =>
-                              tx.paid_months > 0 &&
-                              tx.paid_months < tx.duration_months,
-                          ).length
+                          filteredLoanData.filter(
+  (tx) =>
+    tx.status !== "paid" &&
+    !tx.loan_settlement &&
+    tx.completed_emi > 0 &&
+    tx.remaining_emi > 0,
+).length
                         }
                       </div>
 
@@ -1993,25 +2153,17 @@ return (
                       >
                         Due:{" "}
                         {
-                          finalFilteredLoanData.filter((tx) => {
-                            const dueDate = new Date(tx.next_due_date);
+                          filteredLoanData.filter((tx) => {
+  const dueDate = new Date(tx.due_date);
+  dueDate.setHours(0, 0, 0, 0);
 
-                            dueDate.setHours(0, 0, 0, 0);
-
-                            const today = new Date();
-
-                            today.setHours(0, 0, 0, 0);
-
-                            const overdue =
-                              tx.status !== "paid" && dueDate < today;
-
-                            const paidLate =
-                              tx.status === "paid" &&
-                              tx.last_paid_date &&
-                              new Date(tx.last_paid_date) > dueDate;
-
-                            return overdue || paidLate;
-                          }).length
+  return (
+    tx.status !== "paid" &&
+    !tx.loan_settlement &&
+    tx.remaining_emi > 0 &&
+    dueDate < today
+  );
+}).length
                         }
                       </div>
                     </div>
@@ -2022,6 +2174,7 @@ return (
   data={finalFilteredLoanData}
   refresh={fetchData}
   onPaymentSuccess={handleLoanPaymentSuccess}
+  onSettlementSuccess={handleLoanSettlementSuccess}
 />
               </div>
             </div>
@@ -2135,6 +2288,23 @@ return (
                   >
                     {formatCurrency(activity.amount)}
                   </p>
+                  {activity.type === "loan_settled" && (
+  <div
+    style={{
+      marginTop: 10,
+      color: "#7c3aed",
+      fontWeight: "bold",
+    }}
+  >
+    <p style={{ margin: "4px 0" }}>
+      Waived Amount: {formatCurrency(activity.waivedAmount)}
+    </p>
+
+    <p style={{ margin: "4px 0" }}>
+      Cancelled EMIs: {activity.cancelledEmis}
+    </p>
+  </div>
+)}
                   {activity.penalty > 0 && (
                     <p
                       style={{

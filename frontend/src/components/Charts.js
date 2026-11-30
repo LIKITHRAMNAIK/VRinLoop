@@ -10,27 +10,30 @@ import {
   YAxis,
 } from "recharts";
 
+import { getLoanFinancials } from "../utils/loanFinancials";
+
 function Charts({
   loanData,
-
   totalLoanEmisPaid,
   totalPendingEmis,
-
+  totalCancelledEmis,
   totalLateEmis,
   totalAdvanceEmis,
-  totalLoanPenalty,
 }) {
   const progressData = [
-    {
-      name: "Paid",
-      value: totalLoanEmisPaid,
-    },
-
-    {
-      name: "Pending",
-      value: totalPendingEmis,
-    },
-  ];
+  {
+    name: "Paid",
+    value: totalLoanEmisPaid,
+  },
+  {
+    name: "Pending",
+    value: totalPendingEmis,
+  },
+  {
+    name: "Cancelled",
+    value: totalCancelledEmis,
+  },
+];
 
   const behaviorData = [
     {
@@ -44,7 +47,7 @@ function Charts({
     },
   ];
 
-  const COLORS = ["#5E35B1", "#E2E8F0"];
+  const COLORS = ["#5E35B1", "#E2E8F0", "#F59E0B"];
 
   const behaviorColors = ["#ef4444", "#22c55e"];
 
@@ -109,7 +112,7 @@ function Charts({
               color: "#1e293b",
             }}
           >
-            All Loans
+            Selected Loan Summary
           </h3>
 
           <div
@@ -147,6 +150,7 @@ function Charts({
             <div>🟣 Paid: {totalLoanEmisPaid}</div>
 
             <div>⚪ Pending: {totalPendingEmis}</div>
+            <div>🟠 Cancelled: {totalCancelledEmis}</div>
           </div>
         </div>
 
@@ -230,10 +234,12 @@ function Charts({
           gap: 20,
         }}
       >
-        {loanData.map((loan, index) => {
-          const paid = loan.completed_emi || 0;
+        {loanData.map((loan) => {
+  const financials = getLoanFinancials(loan);
 
-          const pending = loan.remaining_emi || 0;
+  const paid = financials.completedEmis;
+  const pending = financials.remainingEmis;
+  const cancelled = financials.cancelledEmis;
 
           let late = 0;
 
@@ -246,16 +252,19 @@ function Charts({
           });
 
           const singleData = [
-            {
-              name: "Paid",
-              value: paid,
-            },
-
-            {
-              name: "Pending",
-              value: pending,
-            },
-          ];
+  {
+    name: "Paid",
+    value: paid,
+  },
+  {
+    name: "Pending",
+    value: pending,
+  },
+  {
+    name: "Cancelled",
+    value: cancelled,
+  },
+];
 
           const singleBehavior = [
             {
@@ -390,7 +399,9 @@ function Charts({
                         color: "#64748b",
                       }}
                     >
-                      ⚪ Pending: {pending}
+                      <div style={{ color: "#d97706" }}>
+  🟠 Cancelled: {cancelled}
+</div>
                     </div>
                   </div>
                 </div>
