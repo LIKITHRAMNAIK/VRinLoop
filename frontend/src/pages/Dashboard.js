@@ -867,7 +867,7 @@ const profitLoss = data.net;
               fontSize: 20,
             }}
           >
-            Net Outstanding Balance
+            {profitLoss >= 0 ? "Profit" : "Loss"}
           </h3>
 
           <p
@@ -891,7 +891,7 @@ const profitLoss = data.net;
   style={{ marginTop: "10px", marginBottom: "20px" }}
 >
         <h3 style={{ marginBottom: 8 }}>
-  Outstanding Balance Breakdown
+  PROFIT BAR
 </h3>
 
         <div
