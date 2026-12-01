@@ -49,6 +49,7 @@ if (isTestMode) {
 }
 
 const express = require("express");
+const createSchedulerRouter = require("./routes/schedulerRoutes");
 const mongoose = require("mongoose");
 const connectDB = require("./config/db");
 const transactionRoutes = require("./routes/transactionRoutes");
@@ -61,12 +62,13 @@ const app = express();
 const cors = require("cors");
 const feedbackRoutes = require("./routes/feedbackRoutes");
 const imageRoutes = require("./routes/imageRoutes");
-const { runDueTomorrowCron } = require("./cron/dueTomorrowCron");
+const { executeNotificationJob } = require("./services/notificationCoordinator");
+const { recoverMissedNotifications } = require("./services/notificationRecovery");
 
-const { runDueTodayCron } = require("./cron/dueTodayCron");
-const { runOverdueCron } = require("./cron/overdueCron");
-const { runWeeklyUpcomingCron } = require("./cron/weeklyUpcomingCron");
-const { runMonthlyStatementCron } = require("./cron/monthlyStatementCron");
+
+
+
+
 const { runEmailRetryCron } = require("./cron/emailRetryCron");
 // Trust the nearest reverse proxy in production
 if (process.env.NODE_ENV === "production") {
@@ -115,6 +117,29 @@ app.use(
   }),
 );
 
+// Scheduler requests must be authenticated and parsed
+// before reaching the global application JSON parser.
+app.use(
+  "/api/scheduler",
+  createSchedulerRouter({
+    verifyEmailReservationIndex: async () =>
+      verifyEmailReservationIndex(),
+  })
+);
+
+// Prevent unknown scheduler paths from reaching
+// the global application body parser.
+app.use("/api/scheduler", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+
+  return res.status(404).json({
+    success: false,
+    message: "Not found",
+  });
+});
+
+// Existing application parser remains unchanged.
 app.use(express.json());
 
 // Public image access is disabled.
@@ -191,6 +216,90 @@ const verifyEmailReservationIndex = async () => {
   }
 };
 
+// Execute internal notifications through the shared coordinator.
+async function runScheduledNotification(type) {
+  if (
+    isTestMode ||
+    process.env.ENABLE_CRON === "false"
+  ) {
+    return;
+  }
+
+  try {
+    const indexVerified =
+      await verifyEmailReservationIndex();
+
+    if (indexVerified !== true) {
+      console.error(
+        "[internal_cron] Blocked by database safety gate:",
+        type
+      );
+
+      return;
+    }
+
+    const result = await executeNotificationJob(
+      type,
+      "internal_cron"
+    );
+
+    if (result?.success !== true) {
+      console.error(
+        "[internal_cron] Execution incomplete:",
+        type
+      );
+    }
+
+    return result;
+
+  } catch {
+    console.error(
+      "[internal_cron] Execution failed:",
+      type
+    );
+  }
+}
+
+// Run notification recovery without blocking API availability.
+async function runNotificationRecovery(source) {
+  if (
+    isTestMode ||
+    process.env.ENABLE_CRON === "false" ||
+    process.env.ENABLE_NOTIFICATION_RECOVERY !== "true"
+  ) {
+    return;
+  }
+
+  try {
+    const result = await recoverMissedNotifications({
+      source,
+      verifyEmailReservationIndex,
+    });
+
+    if (
+      result?.status === "disabled" ||
+      result?.status === "already_running"
+    ) {
+      return result;
+    }
+
+    if (result?.success !== true) {
+      console.error(
+        "[notification_recovery] Execution incomplete:",
+        source
+      );
+    }
+
+    return result;
+
+  } catch {
+    console.error(
+      "[notification_recovery] Execution failed:",
+      source
+    );
+  }
+}
+
 // Start server only after database connection
 const startServer = async () => {
   try {
@@ -229,37 +338,42 @@ if (cronEnabled && emailIndexVerified) {
 
 cron.schedule(
   "0 8 * * *",
-  () => runDueTodayCron(),
+  () => runScheduledNotification("due_today"),
   cronOptions
 );
 
 cron.schedule(
   "5 8 * * *",
-  () => runDueTomorrowCron(),
+  () => runScheduledNotification("due_tomorrow"),
   cronOptions
 );
 
 cron.schedule(
   "0 9 * * *",
-  () => runOverdueCron(),
+  () => runScheduledNotification("overdue"),
   cronOptions
 );
 
 cron.schedule(
   "0 8 * * 1",
-  () => runWeeklyUpcomingCron(),
+  () => runScheduledNotification("weekly_upcoming"),
   cronOptions
 );
 
 cron.schedule(
   "0 9 3 * *",
-  () => runMonthlyStatementCron(),
+  () => runScheduledNotification("monthly_statement"),
   cronOptions
 );
 cron.schedule(
   "*/5 * * * *",
   async () => {
     try {
+      if (!(await verifyEmailReservationIndex())) {
+        console.error("[email_retry] Blocked by database safety gate");
+        return;
+      }
+
       await runEmailRetryCron();
     } catch (error) {
       console.error("[email_retry] Scheduler failed:", error.name);
@@ -267,6 +381,19 @@ cron.schedule(
   },
   cronOptions
 );
+
+// Periodically recover eligible missed notification jobs.
+if (process.env.ENABLE_NOTIFICATION_RECOVERY === "true") {
+  cron.schedule(
+    "*/15 * * * *",
+    () => runNotificationRecovery("internal_cron"),
+    cronOptions
+  );
+
+  console.log(
+    "Missed Notification Recovery Scheduled (Every 15 Minutes)"
+  );
+}
 
 console.log("Notification timezone: Asia/Kolkata (IST)");
 
@@ -288,6 +415,15 @@ if (isTestMode) {
 } else {
   app.listen(PORT, () => {
     console.log(`Server running on port ${PORT}`);
+
+    // Recover eligible missed jobs only after the API is listening.
+    if (
+      cronEnabled &&
+      emailIndexVerified === true &&
+      process.env.ENABLE_NOTIFICATION_RECOVERY === "true"
+    ) {
+      void runNotificationRecovery("startup");
+    }
   });
 }
   } catch (error) {

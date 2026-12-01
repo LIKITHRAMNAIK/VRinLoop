@@ -1,0 +1,117 @@
+﻿name: VRinLoop Notification Scheduler
+
+on:
+  schedule:
+    - cron: '32 2 * * *'
+    - cron: '37 2 * * *'
+    - cron: '32 3 * * *'
+    - cron: '42 2 * * 1'
+    - cron: '42 3 3 * *'
+
+  workflow_dispatch:
+    inputs:
+      notification_type:
+        description: Notification job to execute
+        required: true
+        type: choice
+        options:
+          - due_today
+          - due_tomorrow
+          - overdue
+          - weekly_upcoming
+          - monthly_statement
+
+permissions: {}
+
+jobs:
+  trigger-notification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      SCHEDULER_SECRET: ${{ secrets.SCHEDULER_SECRET }}
+      EVENT_NAME: ${{ github.event_name }}
+      EVENT_SCHEDULE: ${{ github.event.schedule }}
+      MANUAL_TYPE: ${{ inputs.notification_type }}
+
+    steps:
+      - name: Trigger secure notification endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$SCHEDULER_SECRET" =~ ^[a-f0-9]{64}$ ]]; then
+            echo "Invalid scheduler secret configuration"
+            exit 1
+          fi
+
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TYPE="$MANUAL_TYPE"
+          else
+            case "$EVENT_SCHEDULE" in
+              '32 2 * * *') TYPE="due_today" ;;
+              '37 2 * * *') TYPE="due_tomorrow" ;;
+              '32 3 * * *') TYPE="overdue" ;;
+              '42 2 * * 1') TYPE="weekly_upcoming" ;;
+              '42 3 3 * *') TYPE="monthly_statement" ;;
+              *) echo "Unknown schedule"; exit 1 ;;
+            esac
+          fi
+
+          case "$TYPE" in
+            due_today|due_tomorrow|overdue|weekly_upcoming|monthly_statement)
+              ;;
+            *)
+              echo "Invalid notification type"
+              exit 1
+              ;;
+          esac
+
+          URL="https://vrinloop.onrender.com/api/scheduler/run"
+
+          echo "Notification job: $TYPE"
+
+          for ATTEMPT in 1 2 3; do
+            echo "Request attempt: $ATTEMPT"
+
+            if HTTP_CODE=$(curl \
+              --silent \
+              --show-error \
+              --connect-timeout 30 \
+              --max-time 180 \
+              --output /dev/null \
+              --write-out '%{http_code}' \
+              --request POST \
+              --header "Authorization: Bearer $SCHEDULER_SECRET" \
+              --header "Content-Type: application/json" \
+              --data "{\"type\":\"$TYPE\"}" \
+              "$URL"); then
+
+              case "$HTTP_CODE" in
+                200)
+                  echo "Scheduler request accepted"
+                  exit 0
+                  ;;
+                409)
+                  echo "Job lock unavailable; no additional execution started"
+                  exit 0
+                  ;;
+                429|500|502|503|504)
+                  echo "Temporary HTTP failure: $HTTP_CODE"
+                  ;;
+                *)
+                  echo "Scheduler request rejected: $HTTP_CODE"
+                  exit 1
+                  ;;
+              esac
+            else
+              echo "Temporary connection failure"
+            fi
+
+            if [[ "$ATTEMPT" -lt 3 ]]; then
+              sleep 60
+            fi
+          done
+
+          echo "Scheduler request unsuccessful after three attempts"
+          exit 1

@@ -1,4 +1,8 @@
-const { getISTDateKey, getDueDateRange } = require("../utils/notificationDates");
+
+const {
+  getISTDateKey,
+  getDueDateRange,
+} = require("../utils/notificationDates");
 
 const User = require("../models/User");
 const Transaction = require("../models/Transaction");
@@ -7,125 +11,249 @@ const {
   sendOverdueEmail,
 } = require("../services/notificationService");
 
-
 const {
   reserveOrRetryEmail,
   markEmailFailure,
   markEmailSent,
   markEmailUncertain,
+  markEmailInterrupted,
 } = require("../utils/emailReservation");
 
-const runOverdueCron = async (testUserId = null, retryOnly = false) => {
-  const runDate = new Date();
-  try {
+const runOverdueCron = async (
+  testUserId = null,
+  retryOnly = false,
+  options = {}
+) => {
+  const runDate = options.runDate ?? new Date();
 
-    console.log(
-      "Running Overdue Cron..."
-    );
+  const result = {
+    type: "overdue",
+    success: false,
+    interrupted: false,
+    usersFound: 0,
+    eligibleUsers: 0,
+    sent: 0,
+    skipped: 0,
+    retryable: 0,
+    failed: 0,
+    uncertain: 0,
+    processingErrors: 0,
+  };
+
+  const assertExecution = async () => {
+    try {
+      if (
+        result.interrupted ||
+        getISTDateKey(new Date()) !==
+          getISTDateKey(runDate)
+      ) {
+        throw new Error("Notification period expired");
+      }
+
+      if (
+        options.assertExecution &&
+        !(await options.assertExecution())
+      ) {
+        throw new Error("Notification execution lock lost");
+      }
+
+      // Recheck the period after asynchronous lock verification.
+      if (
+        getISTDateKey(new Date()) !==
+        getISTDateKey(runDate)
+      ) {
+        throw new Error("Notification period expired");
+      }
+
+    } catch (error) {
+      result.interrupted = true;
+      throw error;
+    }
+  };
+
+  try {
+    if (
+      !(runDate instanceof Date) ||
+      !Number.isFinite(runDate.getTime())
+    ) {
+      throw new Error("Invalid notification execution date");
+    }
+
+    console.log("Running Overdue Cron...");
 
     const filter = {
-  "notifications.overdueReminder": true,
-};
+      "notifications.overdueReminder": true,
+    };
 
-if (process.env.NODE_ENV === "test") {
-  if (!testUserId) {
-    throw new Error("Test user ID is required");
-  }
+    if (process.env.NODE_ENV === "test") {
+      if (!testUserId) {
+        throw new Error("Test user ID is required");
+      }
 
-  filter._id = testUserId;
-}
+      filter._id = testUserId;
+    }
 
-const users = await User.find(filter);
+    await assertExecution();
 
-    const { start: today } = getDueDateRange(0, 1, runDate);
+    const users = await User.find(filter);
+
+    result.usersFound = users.length;
+
+    const {
+      start: today,
+    } = getDueDateRange(0, 1, runDate);
+
+    const todayKey = getISTDateKey(runDate);
 
     for (const user of users) {
+      await assertExecution();
 
-      const transactions =
-        await Transaction.find({
-          user: user._id,
+      const transactions = await Transaction.find({
+        user: user._id,
 
-          due_date: {
-            $lt: today,
-          },
+        due_date: {
+          $lt: today,
+        },
 
-          status: {
-            $ne: "paid",
-          },
-        });
+        status: {
+          $ne: "paid",
+        },
+      });
 
-      console.log(
-        `${user.name}: ${transactions.length} overdue`
+      const activeTransactions = transactions.filter(
+        tx => tx.status !== "paid" && !tx.loan_settlement
       );
 
-      const todayKey = getISTDateKey(runDate);
+      if (activeTransactions.length === 0) {
+        result.skipped++;
+        continue;
+      }
 
+      result.eligibleUsers++;
 
-if (transactions.length === 0) continue;
+      let reservation = null;
+      let accepted = false;
+      let deliveryStarted = false;
 
-try {
-  const reservation = await reserveOrRetryEmail(
-    user._id,
-    "overdue",
-    todayKey,
-    null,
-    retryOnly
+      try {
+        await assertExecution();
+
+        reservation = await reserveOrRetryEmail(
+          user._id,
+          "overdue",
+          todayKey,
+          null,
+          retryOnly
+        );
+
+        if (!reservation) {
+          result.skipped++;
+
+          console.log(
+            "[overdue] Duplicate reservation skipped"
+          );
+
+          continue;
+        }
+
+        await assertExecution();
+
+        deliveryStarted = true;
+
+        const emailSent = await sendOverdueEmail(
+          user,
+          activeTransactions
+        );
+
+        if (emailSent !== true) {
+          throw new Error(
+            "Email acceptance not confirmed"
+          );
+        }
+
+        accepted = true;
+
+        await markEmailSent(reservation);
+
+        result.sent++;
+
+        console.log(
+          process.env.NODE_ENV === "test" &&
+          process.env.ENABLE_TEST_EMAIL !== "true"
+            ? "[overdue] Simulated email completed"
+            : "[overdue] Email accepted by Brevo"
+        );
+
+      } catch (error) {
+        if (!reservation) {
+          result.processingErrors++;
+
+          console.error(
+            "[overdue] Reservation processing failed"
+          );
+
+          if (result.interrupted) break;
+
+          continue;
+        }
+
+        try {
+          if (accepted) {
+            await markEmailUncertain(reservation);
+
+            result.uncertain++;
+
+          } else if (!deliveryStarted) {
+  const status = await markEmailInterrupted(
+    reservation
   );
 
-  if (!reservation) {
-    console.log("[overdue] Duplicate reservation skipped");
-    continue;
-  }
+  result[status]++;
 
-  let accepted = false;
+  console.log(
+    "[overdue] Execution interrupted before delivery"
+  );
 
-  try {
-    const emailSent = await sendOverdueEmail(user, transactions);
+          } else {
+            const status = await markEmailFailure(
+              reservation,
+              error
+            );
 
-    if (emailSent !== true) {
-      throw new Error("Email acceptance not confirmed");
+            result[status]++;
+          }
+
+        } catch {
+          result.processingErrors++;
+
+          console.error(
+            "[overdue] Reservation status update failed"
+          );
+        }
+
+        if (result.interrupted) break;
+      }
     }
 
-    accepted = true;
-    await markEmailSent(reservation);
-    console.log(
-        process.env.NODE_ENV === "test" &&
-        process.env.ENABLE_TEST_EMAIL !== "true"
-          ? "[overdue] Simulated email completed"
-          : "[overdue] Email accepted by Brevo"
-      );
+    await assertExecution();
 
-  } catch (error) {
-    if (accepted) {
-      await markEmailUncertain(reservation);
-      console.error("[overdue] Acceptance status uncertain");
-    } else {
-      const status = await markEmailFailure(
-        reservation, error
-      );
+    result.success =
+      !result.interrupted &&
+      result.processingErrors === 0;
 
-      console.error("[overdue] Email outcome:", status);
-    }
-  }
-
-} catch (error) {
-  console.error("[overdue] Reservation processing failed");
-}
-
+  } catch {
+    if (!result.interrupted) {
+      result.processingErrors++;
     }
 
-    console.log(
-      `Users Found: ${users.length}`
+    console.error(
+      "[overdue] Job execution incomplete"
     );
-
-  } catch (error) {
-
-    console.log(
-      "Overdue Cron Error:",
-      error.message
-    );
-
   }
+
+  console.log("[overdue] Execution summary:", result);
+
+  return result;
 };
 
 module.exports = {

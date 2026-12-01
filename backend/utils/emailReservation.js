@@ -258,14 +258,60 @@ const reserveOrRetryEmail = async (
   );
 };
 
+
+const markEmailInterrupted = async (reservation) => {
+  const attempts = Number(reservation.attempts);
+
+  const canRetry = attempts < MAX_ATTEMPTS;
+
+  const status = canRetry
+    ? "retryable"
+    : "failed";
+
+  const delay =
+    attempts === 1
+      ? 5 * 60 * 1000
+      : 15 * 60 * 1000;
+
+  const result = await EmailLog.updateOne(
+    {
+      _id: reservation._id,
+      user: reservation.user,
+      type: reservation.type,
+      date: reservation.date,
+      attempts: reservation.attempts,
+      status: "processing",
+    },
+    {
+      $set: {
+        status,
+        nextRetryAt: canRetry
+          ? new Date(Date.now() + delay)
+          : null,
+        lastError: canRetry
+          ? "Execution interrupted before delivery"
+          : "Execution interrupted; attempt limit reached",
+      },
+    }
+  );
+
+  if (result.modifiedCount !== 1) {
+    throw new Error(
+      "Interrupted reservation update rejected"
+    );
+  }
+
+  return status;
+};
+
+
 module.exports = {
   canAttemptEmail,
   reserveOrRetryEmail,
-
   claimEmailRetry,
   markEmailFailure,
-
   reserveEmail,
   markEmailSent,
   markEmailUncertain,
+  markEmailInterrupted,
 };
