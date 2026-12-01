@@ -157,7 +157,7 @@ if (!isCurrentSession(sessionToken, sessionId)) {
             fontSize: "28px",
           }}
         >
-          💰 Loading Dashboard...
+          Loading Dashboard...
         </h2>
 
         <p
@@ -321,8 +321,9 @@ const profitLoss = data.net;
           </p>
 
           {/* NEW TRANSACTION BUTTON (Moved inside the layout flow) */}
-          <button
-            onClick={() => setOpenForm(true)}
+<button
+  className="dashboard-new-transaction-btn"
+  onClick={() => setOpenForm(true)}
             style={{
               background: "#4CAF50",
               color: "white",
@@ -1399,7 +1400,7 @@ else {
         </div>
       )}
       {/* LOAN FINANCIAL SUMMARY */}
-<LoanFinancialSummary summary={data.loanSummary} />
+
 
 {/* TRANSACTIONS */}
 <TransactionList
@@ -1408,6 +1409,7 @@ else {
   overdueTarget={showOverdueColumn ? overdueTarget : null}
   onOverdueStateChange={setOverdueState}
   wideDashboard={wideDashboard}
+  loanSummarySection={<LoanFinancialSummary summary={data.loanSummary} />}
 />
     </div>
   );

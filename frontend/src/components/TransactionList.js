@@ -47,12 +47,13 @@ const miniStatValue = {
   fontWeight: "bold",
   color: "#0f172a",
 };
-function TransactionList({ refresh, onTransactionsChanged, overdueTarget, onOverdueStateChange, wideDashboard }) {
+function TransactionList({ refresh, onTransactionsChanged, overdueTarget, onOverdueStateChange, wideDashboard, loanSummarySection }) {
   const navigate = useNavigate();
 
   const [sessionToken] = useState(getToken);
   const [sessionId] = useState(getSessionId);
   const [search, setSearch] = useState("");
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [data, setData] = useState([]);
   const [transactionLoadState, setTransactionLoadState] = useState("loading");
   const requestRef = useRef(null);
@@ -3099,7 +3100,7 @@ disabled={
       {/* ================= PRO FILTER TOOLBAR ================= */}
 
       <div
-      className="transaction-filter-panel"
+      className={`transaction-filter-panel ${filtersExpanded ? "filters-expanded" : "filters-collapsed"}`}
         style={{
           background: "rgba(255,255,255,0.75)",
           backdropFilter: "blur(14px)",
@@ -3120,6 +3121,24 @@ disabled={
           zIndex: 50,
         }}
       >
+
+        <button
+          type="button"
+          className="mobile-filter-toggle"
+          aria-expanded={filtersExpanded}
+          onClick={() => setFiltersExpanded(prev => !prev)}
+        >
+          <span className="loan-financial-toggle-title">
+            Search &amp; Filters
+            <small>
+              Pending: {pendingCount} · Paid: {paidCount} · Due: {dueCount}
+            </small>
+          </span>
+          <span className="mobile-payment-arrow">
+            {filtersExpanded ? "▲" : "▼"}
+          </span>
+        </button>
+
         {/* TOP ROW */}
         <div
           style={{
@@ -3405,6 +3424,8 @@ disabled={
         </div>
       </div>
 
+      {loanSummarySection}
+
       {/* FILTER + SORT */}
 
       {/* 💰 TOTAL DUE */}
@@ -3526,7 +3547,7 @@ disabled={
                   gap: 10,
                 }}
               >
-                💵 Normal Payments
+                Normal Payments
               </h2>
 
               <p
@@ -3685,7 +3706,7 @@ disabled={
                   gap: 10,
                 }}
               >
-                🔄 Rotation Payments
+                Rotation Payments
               </h2>
 
               <p
@@ -3857,7 +3878,7 @@ disabled={
                   gap: 10,
                 }}
               >
-                💳 Loan Payments
+                Loan Payments
               </h2>
 
               <p

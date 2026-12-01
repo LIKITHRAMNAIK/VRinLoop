@@ -1,0 +1,303 @@
+/* Scoped Feedback page styles. */
+.vr-feedback, .vr-feedback * { box-sizing: border-box; }
+.vr-feedback { min-height:100vh; padding:24px 32px 32px 100px; background:#f2eefb; color:#21163e; font-family:inherit; }
+.vr-feedback .vr-fb-shell { max-width:1080px; margin:0 auto; min-width:0; }
+.vr-feedback button, .vr-feedback input, .vr-feedback select, .vr-feedback textarea { font:inherit; }
+.vr-feedback button { cursor:pointer; }
+.vr-feedback .vr-fb-back, .vr-feedback .vr-fb-primary { border:0; border-radius:10px; padding:11px 18px; min-height:44px; font-weight:700; }
+.vr-feedback .vr-fb-back { background:#e9e0fa; color:#5124a2; }
+.vr-feedback .vr-fb-primary { background:linear-gradient(120deg,#8b46d8,#4820a5); color:#fff; }
+.vr-feedback .vr-fb-header { display:flex; align-items:center; gap:14px; margin:18px 0; }
+.vr-feedback .vr-fb-icon { display:grid; place-items:center; flex:none; width:48px; height:48px; border-radius:14px; background:#e5d8fb; color:#6329bd; font-size:26px; }
+.vr-feedback h1 { font-size:28px; line-height:1.2; margin:0; color:#21163e; }
+.vr-feedback .vr-fb-header p { margin:5px 0 0; color:#655a78; font-size:14px; }
+.vr-feedback .vr-fb-tagline { margin-left:auto; font-size:13px; color:#6335a7; font-weight:600; }
+.vr-feedback .vr-fb-card { background:#fff; border:1px solid #e3dcef; border-radius:18px; padding:22px; box-shadow:0 8px 28px #38216a0d; min-width:0; }
+.vr-feedback h2 { margin:0 0 6px; font-size:21px; color:#21163e; }
+.vr-feedback .vr-fb-muted { margin:0 0 16px; color:#655a78; font-size:14px; line-height:1.5; }
+.vr-feedback .vr-fb-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.vr-feedback .vr-fb-grid > * { min-width:0; }
+.vr-feedback .vr-fb-identity { display:grid; gap:5px; background:#f4f1fa; border:1px solid #e9e3f2; border-radius:10px; padding:11px 14px; overflow-wrap:anywhere; }
+.vr-feedback .vr-fb-identity span { font-size:12px; color:#655a78; }
+.vr-feedback .vr-fb-identity strong { font-size:14px; color:#21163e; }
+.vr-feedback .vr-fb-field { display:grid; gap:7px; }
+.vr-feedback .vr-fb-field label, .vr-feedback h3 { font-size:14px; font-weight:700; color:#30234a; margin:0; }
+.vr-feedback .vr-fb-field input, .vr-feedback .vr-fb-field select, .vr-feedback .vr-fb-field textarea { display:block; width:100%; min-width:0; margin:0; padding:11px 12px; border:1px solid #d8cfe8; border-radius:9px; background:#fcfbfe; color:#21163e; min-height:44px; box-shadow:none; }
+.vr-feedback .vr-fb-field textarea { min-height:110px; resize:none; }
+.vr-feedback .vr-fb-field input::placeholder, .vr-feedback .vr-fb-field textarea::placeholder { color:#746985; }
+.vr-feedback .vr-fb-wide { grid-column:1/-1; }
+.vr-feedback .vr-fb-panel { border:1px solid #e8e0f2; background:#faf8fe; border-radius:12px; padding:14px; }
+.vr-feedback .vr-fb-stars { display:flex; flex-wrap:wrap; gap:4px; margin:8px 0; }
+.vr-feedback .vr-fb-star { width:44px; height:44px; padding:0; border:0; background:transparent; color:#7841c7; font-size:32px; line-height:1; }
+.vr-feedback .vr-fb-star.selected { color:#b77906; }
+.vr-feedback .vr-fb-panel .vr-fb-muted { margin:0; }
+.vr-feedback .vr-fb-upload { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:100px; margin-top:10px; padding:12px; border:1px dashed #a88ad8; border-radius:10px; background:#f1ebfc; color:#5124a2; cursor:pointer; text-align:center; overflow-wrap:anywhere; }
+.vr-feedback .vr-fb-upload span { font-size:12px; }
+.vr-feedback .vr-fb-upload .vr-fb-upload-icon { font-size:24px; line-height:1; }
+.vr-feedback .vr-fb-upload input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; margin:0; }
+.vr-feedback .vr-fb-filename { max-width:100%; font-size:12px; color:#166534; }
+.vr-feedback .vr-fb-preview { display:block; max-width:100%; max-height:250px; object-fit:contain; margin:12px auto 0; border-radius:10px; }
+.vr-feedback .vr-fb-submit { display:block; width:100%; margin-top:18px; }
+.vr-feedback :is(button,input,select,textarea):focus-visible, .vr-feedback .vr-fb-upload:focus-within { outline:2px solid #7841c7; outline-offset:3px; }
+.vr-feedback .vr-fb-overlay { position:fixed; inset:0; z-index:9999; display:grid; place-items:center; padding:16px; background:#18112d99; backdrop-filter:blur(5px); }
+.vr-feedback .vr-fb-dialog { width:min(100%,420px); max-height:85vh; max-height:85dvh; overflow:auto; background:#fff; color:#21163e; border-radius:18px; padding:24px; text-align:center; box-shadow:0 20px 50px #18112d33; }
+.vr-feedback .vr-fb-success-icon { display:grid; place-items:center; width:56px; height:56px; margin:0 auto 14px; border-radius:50%; background:#dcfce7; color:#15803d; font-size:30px; }
+.vr-feedback .vr-fb-dialog p { color:#655a78; line-height:1.5; }
+.vr-feedback .vr-fb-actions { display:flex; gap:10px; margin-top:18px; }
+.vr-feedback .vr-fb-actions button { flex:1; min-width:0; padding-inline:8px; }
+@media(max-width:767px) {
+  .vr-feedback { padding:64px 12px 24px; width:100%; min-width:0; }
+  .vr-feedback .vr-fb-header { margin:14px 0; gap:10px; flex-wrap:wrap; }
+  .vr-feedback h1 { font-size:23px; }
+  .vr-feedback .vr-fb-icon { width:40px; height:40px; }
+  .vr-feedback .vr-fb-tagline { width:100%; margin:0; font-size:12px; }
+  .vr-feedback .vr-fb-card { padding:14px; border-radius:14px; }
+  .vr-feedback .vr-fb-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .vr-feedback .vr-fb-field input, .vr-feedback .vr-fb-field select, .vr-feedback .vr-fb-field textarea { font-size:16px; }
+  .vr-feedback .vr-fb-panel { padding:12px; }
+}
+
+/* ================= DESKTOP COMPACT FEEDBACK ================= */
+
+@media (min-width: 768px) {
+
+  .vr-feedback {
+    padding: 14px 28px 14px 100px;
+    min-height: 100vh;
+  }
+
+  .vr-feedback .vr-fb-back {
+    min-height: 36px;
+    padding: 8px 16px;
+  }
+
+  .vr-feedback .vr-fb-header {
+    margin: 10px 0 12px;
+    gap: 12px;
+  }
+
+  .vr-feedback .vr-fb-icon {
+    width: 42px;
+    height: 42px;
+  }
+
+  .vr-feedback h1 {
+    font-size: 25px;
+  }
+
+  .vr-feedback .vr-fb-card {
+    padding: 18px 22px;
+  }
+
+  .vr-feedback h2 {
+    font-size: 19px;
+    margin-bottom: 4px;
+  }
+
+  .vr-feedback .vr-fb-muted {
+    margin-bottom: 10px;
+  }
+
+  .vr-feedback .vr-fb-grid {
+    gap: 10px 16px;
+  }
+
+  .vr-feedback .vr-fb-identity {
+    padding: 8px 12px;
+    gap: 3px;
+  }
+
+  .vr-feedback .vr-fb-field {
+    gap: 5px;
+  }
+
+  .vr-feedback .vr-fb-field input,
+  .vr-feedback .vr-fb-field select {
+    min-height: 38px;
+    padding: 8px 12px;
+  }
+
+  .vr-feedback .vr-fb-field textarea {
+    height: 90px;
+    min-height: 90px;
+    padding: 10px 12px;
+  }
+
+  .vr-feedback .vr-fb-panel {
+    padding: 10px 14px;
+  }
+
+  .vr-feedback .vr-fb-stars {
+    margin: 4px 0;
+  }
+
+  .vr-feedback .vr-fb-upload {
+    min-height: 72px;
+    margin-top: 6px;
+    padding: 8px;
+    gap: 3px;
+  }
+
+  .vr-feedback .vr-fb-upload-icon {
+    font-size: 20px;
+  }
+
+  .vr-feedback .vr-fb-submit {
+    margin-top: 12px;
+    min-height: 40px;
+    padding: 9px 16px;
+  }
+
+  .vr-feedback .vr-fb-preview {
+    max-height: 100px;
+  }
+}
+
+/* ================= MOBILE COMPACT FEEDBACK ================= */
+
+@media (max-width: 767px) {
+
+  .vr-feedback {
+    padding: 12px 10px 12px;
+    min-height: 100dvh;
+  }
+
+  .vr-feedback .vr-fb-shell > .vr-fb-back {
+    margin-left: 52px;
+    min-height: 40px;
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+
+  .vr-feedback .vr-fb-header {
+    margin: 8px 0;
+    gap: 8px;
+  }
+
+  .vr-feedback .vr-fb-icon {
+    width: 32px;
+    height: 32px;
+    font-size: 20px;
+    border-radius: 9px;
+  }
+
+  .vr-feedback h1 {
+    font-size: 20px;
+  }
+
+  .vr-feedback .vr-fb-header p,
+  .vr-feedback .vr-fb-tagline,
+  .vr-feedback .vr-fb-card > .vr-fb-muted {
+    display: none;
+  }
+
+  .vr-feedback .vr-fb-card {
+    padding: 10px;
+    border-radius: 12px;
+  }
+
+  .vr-feedback .vr-fb-card h2 {
+    font-size: 17px;
+    margin-bottom: 8px;
+  }
+
+  .vr-feedback .vr-fb-grid {
+    gap: 6px;
+  }
+
+  .vr-feedback .vr-fb-identity {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    align-items: center;
+    padding: 6px 8px;
+    gap: 6px;
+  }
+
+  .vr-feedback .vr-fb-identity strong {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .vr-feedback .vr-fb-field {
+    gap: 4px;
+  }
+
+  .vr-feedback .vr-fb-field label,
+  .vr-feedback h3 {
+    font-size: 13px;
+  }
+
+  .vr-feedback .vr-fb-field input,
+  .vr-feedback .vr-fb-field select {
+    min-height: 40px;
+    padding: 7px 10px;
+    font-size: 16px;
+  }
+
+  .vr-feedback .vr-fb-field textarea {
+    height: 76px;
+    min-height: 76px;
+    padding: 8px 10px;
+    font-size: 16px;
+  }
+
+  .vr-feedback .vr-fb-panel {
+    padding: 6px 8px;
+  }
+
+  .vr-feedback .vr-fb-panel[aria-label="Rating"] {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .vr-feedback .vr-fb-stars {
+    margin: 0;
+    gap: 0;
+    flex-wrap: nowrap;
+  }
+
+  .vr-feedback .vr-fb-star {
+    width: 40px;
+    height: 44px;
+    font-size: 27px;
+  }
+
+  .vr-feedback .vr-fb-panel .vr-fb-muted {
+    font-size: 11px;
+  }
+
+  .vr-feedback .vr-fb-upload {
+    flex-direction: row;
+    flex-wrap: wrap;
+    min-height: 42px;
+    margin-top: 4px;
+    padding: 6px;
+    gap: 5px;
+  }
+
+  .vr-feedback .vr-fb-upload strong {
+    font-size: 12px;
+  }
+
+  .vr-feedback .vr-fb-upload span {
+    font-size: 10px;
+  }
+
+  .vr-feedback .vr-fb-upload .vr-fb-upload-icon {
+    font-size: 18px;
+  }
+
+  .vr-feedback .vr-fb-preview {
+    max-height: 80px;
+    margin-top: 6px;
+  }
+
+  .vr-feedback .vr-fb-submit {
+    margin-top: 8px;
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+}

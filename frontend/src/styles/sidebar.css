@@ -1,0 +1,225 @@
+/* =========================================
+   VRINLOOP PROFESSIONAL SIDEBAR
+   ========================================= */
+
+.app-sidebar {
+  background: #f8fafc;
+  color: #334155;
+  box-sizing: border-box;
+}
+
+.app-sidebar.sidebar-open {
+  background: #ffffff;
+}
+
+.app-sidebar .vr-sidebar-brand {
+  margin: 0;
+  color: #1e293b;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* Menu toggle */
+
+.app-sidebar .vr-sidebar-toggle,
+.mobile-sidebar-toggle.vr-sidebar-toggle {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: #233b50;
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.app-sidebar .vr-sidebar-toggle:hover,
+.mobile-sidebar-toggle.vr-sidebar-toggle:hover {
+  background: #36566f;
+}
+
+/* Profile section */
+
+.app-sidebar .vr-sidebar-profile {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+.app-sidebar .vr-sidebar-profile img {
+  flex-shrink: 0;
+}
+
+.app-sidebar .vr-sidebar-profile-details {
+  min-width: 0;
+}
+
+.app-sidebar .vr-sidebar-user-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1e293b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-sidebar .vr-sidebar-user-email {
+  max-width: 130px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Navigation */
+
+.app-sidebar .vr-sidebar-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 10px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.app-sidebar .vr-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  min-height: 52px;
+  flex-shrink: 0;
+  padding: 14px 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #334155;
+  cursor: pointer;
+  text-align: left;
+  box-sizing: border-box;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.app-sidebar.sidebar-closed .vr-sidebar-item {
+  justify-content: center;
+  padding: 14px 0;
+}
+
+.app-sidebar .vr-sidebar-icon {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.app-sidebar .vr-sidebar-label {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Hover and active page */
+
+.app-sidebar .vr-sidebar-item:hover {
+  background: #e8eef5;
+  color: #2563eb;
+}
+
+.app-sidebar .vr-sidebar-active {
+  background: #dbeafe;
+  color: #2563eb;
+}
+
+/* Logout */
+
+.app-sidebar .vr-sidebar-logout {
+  color: #dc2626;
+}
+
+.app-sidebar .vr-sidebar-logout:hover {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* Keyboard accessibility */
+
+.app-sidebar button:focus-visible,
+.mobile-sidebar-toggle.vr-sidebar-toggle:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: -2px;
+}
+
+/* =========================================
+   MOBILE DARK SIDEBAR
+   ========================================= */
+
+@media screen and (max-width: 767px) {
+  .mobile-sidebar-toggle.vr-sidebar-toggle {
+    background: #233b50;
+  }
+
+  .app-sidebar.sidebar-open {
+    background: #1e293b !important;
+  }
+
+  .app-sidebar .vr-sidebar-brand,
+  .app-sidebar .vr-sidebar-user-name {
+    color: #f8fafc;
+  }
+
+  .app-sidebar .vr-sidebar-user-email {
+    color: #cbd5e1;
+  }
+
+  .app-sidebar .vr-sidebar-item {
+    color: #e2e8f0;
+  }
+
+  .app-sidebar .vr-sidebar-item:hover {
+    background: #334155;
+    color: #ffffff;
+  }
+
+  .app-sidebar .vr-sidebar-active {
+    background: #1e40af;
+    color: #ffffff;
+  }
+
+  .app-sidebar .vr-sidebar-logout {
+    color: #fca5a5;
+  }
+
+  .app-sidebar .vr-sidebar-logout:hover {
+    background: #7f1d1d;
+    color: #ffffff;
+  }
+}
+/* MOBILE ONLY - NEW TRANSACTION BUTTON POSITION */
+
+@media screen and (max-width: 767px) {
+  .dashboard-container .dashboard-new-transaction-btn {
+    position: absolute !important;
+    top: 12px !important;
+    right: 12px !important;
+    margin: 0 !important;
+    height: 40px !important;
+    box-sizing: border-box;
+    padding: 0 16px !important;
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+  }
+}

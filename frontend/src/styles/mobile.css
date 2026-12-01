@@ -97,7 +97,7 @@
   }
 
   /* Search and dropdown container */
-  .transaction-filter-panel > div:first-child {
+  .transaction-filter-panel > div:first-of-type {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px !important;
@@ -129,14 +129,14 @@
   }
 
   /* Status buttons container */
-  .transaction-filter-panel > div:nth-child(2) {
+  .transaction-filter-panel > div:nth-of-type(2) {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px !important;
   }
 
   /* Status buttons */
-  .transaction-filter-panel > div:nth-child(2) > * {
+  .transaction-filter-panel > div:nth-of-type(2) > * {
     width: 100% !important;
     min-width: 0 !important;
     box-sizing: border-box;
@@ -430,7 +430,7 @@
 @media screen and (max-width: 767px) {
 
   /* Search and dropdown layout */
-  .transaction-filter-panel > div:first-child {
+  .transaction-filter-panel > div:first-of-type {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     width: 100% !important;
@@ -440,7 +440,7 @@
   }
 
   /* Search input parent wrapper */
-  .transaction-filter-panel > div:first-child > div:first-child {
+  .transaction-filter-panel > div:first-of-type > div:first-child {
     grid-column: 1 / -1 !important;
     width: 100% !important;
     min-width: 0 !important;
@@ -1672,5 +1672,262 @@ left: 12px;
     height: auto;
     object-fit: contain;
     margin: 0 0 15px;
+  }
+}
+
+/* ========================================
+   DESKTOP PAYMENT SECTION DROPDOWNS
+   ======================================== */
+
+@media screen and (min-width: 768px) {
+
+  .mobile-payment-accordion {
+    padding: 20px 24px !important;
+    border-radius: 20px !important;
+    margin-bottom: 20px !important;
+  }
+
+  .mobile-payment-accordion > .mobile-payment-toggle {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    gap: 16px;
+    padding: 4px 0;
+    background: transparent;
+    border: none;
+    color: #0f172a;
+    font-size: 24px;
+    font-weight: 800;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+
+  .mobile-payment-toggle-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-shrink: 0;
+  }
+
+  .mobile-payment-count {
+    background: #eef2ff;
+    color: #4338ca;
+    padding: 6px 12px;
+    border-radius: 20px;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .mobile-payment-arrow {
+    color: #64748b;
+    font-size: 16px;
+  }
+
+  .mobile-payment-accordion.is-collapsed
+    > .payment-section-header,
+  .mobile-payment-accordion.is-collapsed
+    > .payment-card-grid {
+    display: none !important;
+  }
+
+  .mobile-payment-accordion.is-expanded
+    > .payment-section-header {
+    margin-top: 16px !important;
+    padding-top: 16px;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .mobile-payment-accordion
+    > .payment-section-header h2 {
+    display: none !important;
+  }
+
+  .mobile-payment-toggle:focus-visible {
+    outline: 2px solid #9575cd;
+    outline-offset: 4px;
+    border-radius: 8px;
+  }
+}
+
+/* MOBILE SEARCH AND FILTER DROPDOWN */
+
+.mobile-filter-toggle {
+  display: none !important;
+}
+
+@media screen and (max-width: 767px) {
+
+  .dashboard-container .transaction-filter-panel {
+    background: #ffffff !important;
+    border: 1px solid #e2e8f0 !important;
+    border-radius: 16px !important;
+    padding: 12px !important;
+    margin: 16px 0 !important;
+    box-shadow: 0 8px 25px rgba(15, 23, 42, 0.06);
+  }
+
+  .mobile-filter-toggle {
+    display: flex !important;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    gap: 8px;
+    padding: 8px 4px;
+    background: transparent;
+    border: none;
+    color: #0f172a;
+    text-align: left;
+    cursor: pointer;
+    box-sizing: border-box;
+  }
+
+  .transaction-filter-panel.filters-collapsed > div {
+    display: none !important;
+  }
+
+  .transaction-filter-panel.filters-expanded > div:first-of-type {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid #e2e8f0;
+  }
+
+  .mobile-filter-toggle:focus-visible {
+    outline: 2px solid #9575cd;
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
+}
+
+
+/* DASHBOARD PREMIUM CARD THEMES */
+
+/* A - Premium Navy Search & Filters */
+
+.dashboard-container .transaction-filter-panel {
+  background: #1e293b !important;
+  border: 1px solid #334155 !important;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+.dashboard-container .mobile-filter-toggle {
+  color: #ffffff !important;
+}
+
+.dashboard-container .mobile-filter-toggle small {
+  color: #cbd5e1 !important;
+}
+
+.dashboard-container .mobile-filter-toggle .mobile-payment-arrow {
+  color: #ffffff !important;
+}
+
+/* B - Professional Teal Loan Portfolio */
+
+.dashboard-container .loan-financial-summary {
+  background: #e8f5f2 !important;
+  border: 1px solid #99cfc3 !important;
+  box-shadow: 0 8px 24px rgba(15, 118, 110, 0.08);
+}
+
+.dashboard-container .loan-financial-toggle,
+.dashboard-container .loan-financial-toggle-title,
+.dashboard-container .loan-financial-heading {
+  color: #115e59 !important;
+}
+
+.dashboard-container .loan-financial-toggle-title small {
+  color: #427c75 !important;
+}
+
+.dashboard-container .loan-financial-toggle .mobile-payment-arrow {
+  color: #115e59 !important;
+}
+
+.dashboard-container .loan-financial-toggle-title
+.loan-financial-toggle-warning {
+  color: #9a3412 !important;
+}
+
+/* Matching heading icons */
+
+.dashboard-container .mobile-filter-toggle
+.loan-financial-toggle-title,
+.dashboard-container .loan-financial-toggle
+.loan-financial-toggle-title {
+  position: relative;
+  padding-left: 52px;
+}
+
+.dashboard-container .mobile-filter-toggle
+.loan-financial-toggle-title::before,
+.dashboard-container .loan-financial-toggle
+.loan-financial-toggle-title::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 22px;
+}
+
+.dashboard-container .mobile-filter-toggle
+.loan-financial-toggle-title::before {
+  background-color: #334155;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2393c5fd' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M4 6h16M7 12h10M10 18h4'/%3E%3C/svg%3E");
+}
+
+.dashboard-container .loan-financial-toggle
+.loan-financial-toggle-title::before {
+  background-color: #0f766e;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'%3E%3Crect x='3' y='5' width='18' height='14' rx='3'/%3E%3Cpath d='M3 10h18M7 15h4'/%3E%3C/svg%3E");
+}
+
+/* Mobile expanded filter separator */
+
+@media screen and (max-width: 767px) {
+
+  .dashboard-container
+  .transaction-filter-panel.filters-expanded
+  > div:first-of-type {
+    border-top-color: #475569;
+  }
+}
+
+/* MOBILE PREMIUM NAVY FILTER - TEXT CONTRAST FIX */
+
+@media screen and (max-width: 767px) {
+
+  .dashboard-container .transaction-filter-panel {
+    background: #1e293b !important;
+    border-color: #334155 !important;
+  }
+
+  .dashboard-container .mobile-filter-toggle
+  .loan-financial-toggle-title {
+    color: #ffffff !important;
+  }
+
+  .dashboard-container .mobile-filter-toggle
+  .loan-financial-toggle-title small {
+    color: #cbd5e1 !important;
+  }
+
+  .dashboard-container .mobile-filter-toggle
+  .mobile-payment-arrow {
+    color: #ffffff !important;
+  }
+
+  .dashboard-container .mobile-filter-toggle
+  .loan-financial-toggle-title::before {
+    background-color: #334155;
   }
 }

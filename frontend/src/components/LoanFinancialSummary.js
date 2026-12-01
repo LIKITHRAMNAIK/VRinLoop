@@ -109,7 +109,7 @@ function LoanFinancialSummary({ summary }) {
         aria-controls={contentId}
       >
         <span className="loan-financial-toggle-title">
-          Loan Financial Summary
+          Loan Portfolio Overview
 
           <small>
             {summary.detectedLoans} Loans
@@ -136,7 +136,7 @@ function LoanFinancialSummary({ summary }) {
         </span>
       </button>
       <h2 className="loan-financial-heading">
-        Loan Financial Summary
+        Loan Portfolio Overview
       </h2>
 
       <p className="loan-financial-description">

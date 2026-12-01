@@ -91,8 +91,8 @@ function AddTransaction({ refresh }) {
   const submittingRef = useRef(false);
 
   const [successModal, setSuccessModal] = useState(false);
-  const [names, setNames] = useState([]);
-  const [form, setForm] = useState({
+const [names, setNames] = useState([]);
+const [showNameSuggestions, setShowNameSuggestions] = useState(false);  const [form, setForm] = useState({
     rotation_entry_mode: "new",
     person_name: "",
     type: "incoming",
@@ -119,6 +119,18 @@ function AddTransaction({ refresh }) {
     already_paid_months: 0,
     last_paid_date: "",
   });
+  const nameQuery = form.person_name.trim().toLowerCase();
+
+const matchingNames =
+  nameQuery && isCurrentSession(sessionToken, sessionId)
+    ? [...new Map(
+        names
+          .filter((n) => typeof n === "string" && n.trim())
+          .map((n) => [n.trim().toLowerCase(), n.trim()])
+      ).values()]
+        .filter((n) => n.toLowerCase().includes(nameQuery))
+        .sort((a, b) => a.localeCompare(b))
+    : [];
   const isRotation = form.transaction_type === "rotation";
   const isNormal = form.transaction_type === "normal";
   const isLoan = form.transaction_type === "loan";
@@ -447,26 +459,65 @@ if (
           options={[["new", "New Rotation", "+"], ["completed", "Completed Rotation", "✓"]]} />
         </div>
       )}
-
       {/* NAME */}
-      <div>
-        <label>Name</label>
-        <br />
-        <input
-          list="names"
-          name="person_name"
-          placeholder="Enter name"
-          value={form.person_name}
-          onChange={handleChange}
-          required
-          style={inputStyle}
-        />
-        <datalist id="names">
-          {names.map((n, i) => (
-            <option key={i} value={n} />
-          ))}
-        </datalist>
+<div style={{ position: "relative" }}>
+  <label>Name</label>
+  <br />
+
+  <input
+    name="person_name"
+    placeholder="Enter name"
+    value={form.person_name}
+    autoComplete="off"
+    onChange={(e) => {
+      handleChange(e);
+      setShowNameSuggestions(true);
+    }}
+    onFocus={() => setShowNameSuggestions(true)}
+    onBlur={() => setShowNameSuggestions(false)}
+    onKeyDown={(e) => {
+      if (e.key === "Escape") {
+        setShowNameSuggestions(false);
+      }
+    }}
+    required
+    style={inputStyle}
+  />
+
+  {showNameSuggestions &&
+    !successModal &&
+    matchingNames.length > 0 && (
+      <div className="at-name-suggestions">
+        {matchingNames.map((name) => (
+          <button
+            key={name}
+            type="button"
+            className="at-name-option"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              if (
+                submittingRef.current ||
+                successModal ||
+                !isCurrentSession(sessionToken, sessionId)
+              ) {
+                return;
+              }
+
+              setForm((prev) => ({
+                ...prev,
+                person_name: name,
+              }));
+
+              setShowNameSuggestions(false);
+            }}
+          >
+            <span aria-hidden="true">👤</span>
+            <span>{name}</span>
+          </button>
+        ))}
       </div>
+    )}
+</div>
 
       {/* TYPE */}
 

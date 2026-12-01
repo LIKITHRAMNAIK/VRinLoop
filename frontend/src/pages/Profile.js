@@ -858,19 +858,19 @@ return (
           {[
             {
               key: "all",
-              label: "📋 All",
+              label: "All",
             },
             {
               key: "normal",
-              label: "💵 Normal",
+              label: "Normal",
             },
             {
               key: "rotation",
-              label: "🔄 Rotation",
+              label: "Rotation",
             },
             {
               key: "loan",
-              label: "💳 Loans",
+              label: "Loans",
             },
           ].map((item) => (
             <button
@@ -1710,7 +1710,7 @@ color:
                         color: "#2563eb",
                       }}
                     >
-                      💵 Normal Payments
+                      Normal Payments
                     </h2>
 
                     <p
@@ -1884,7 +1884,7 @@ color:
                         color: "#ea580c",
                       }}
                     >
-                      🔄 Rotation Payments
+                      Rotation Payments
                     </h2>
 
                     <p
@@ -2069,7 +2069,7 @@ color:
                         color: "#4338ca",
                       }}
                     >
-                      💳 Loan Payments
+                      Loan Payments
                     </h2>
 
                     <p

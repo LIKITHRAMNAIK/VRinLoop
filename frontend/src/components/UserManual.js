@@ -1,0 +1,9 @@
+import React, { useState } from "react";
+import chapters from "./userManualData";
+export default function UserManual() {
+  const [query, setQuery] = useState("");
+  const [selected, setSelected] = useState(0);
+  const matches = chapters.map((chapter, index) => ({ ...chapter, index })).filter(chapter => JSON.stringify(chapter).toLowerCase().includes(query.trim().toLowerCase()));
+  const active = matches.find(chapter => chapter.index === selected) || matches[0];
+  return <section id="vra-manual" className="vra-paper vra-manual"><div className="vra-eyebrow">REFERENCE HANDBOOK · {chapters.length} CHAPTERS</div><h2>How to use VRinLoop</h2><label htmlFor="vra-search">Search the manual</label><input id="vra-search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search EMI, payments, exports…" /><div className="vra-manual-grid"><nav aria-label="Manual chapters" className="vra-toc">{matches.map(chapter => <button type="button" key={chapter.index} aria-current={active?.index === chapter.index ? "true" : undefined} onClick={() => setSelected(chapter.index)}>{String(chapter.index + 1).padStart(2, "0")} · {chapter.title}</button>)}</nav><article className="vra-chapter">{active ? <><div className="vra-eyebrow">CHAPTER {active.index + 1} / {chapters.length}</div><h3>{active.title}</h3>{active.sections.map(([heading, ...paragraphs]) => <section key={heading}><h4>{heading}</h4>{paragraphs.map((paragraph, i) => <p key={i}>{paragraph}</p>)}</section>)}<div className="vra-pagination"><button type="button" disabled={active.index === 0} onClick={() => {setQuery(""); setSelected(active.index - 1);}}>← Previous</button><button type="button" disabled={active.index === chapters.length - 1} onClick={() => {setQuery(""); setSelected(active.index + 1);}}>Next →</button></div></> : <p>No matching chapters. Try a different search.</p>}</article></div></section>;
+}
