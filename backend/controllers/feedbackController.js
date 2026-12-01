@@ -141,7 +141,7 @@ feedbackSaved = true;
       margin-bottom:20px;
     "
   >
-    💡 New VRinLoop Feedback
+    New VRinLoop Feedback
   </h2>
 
   <table
@@ -173,7 +173,7 @@ feedbackSaved = true;
 
     <tr>
       <td><b>Rating</b></td>
-      <td>${"⭐".repeat(feedback.rating)}</td>
+      <td>${Number(feedback.rating)}/5</td>
     </tr>
 
   </table>
@@ -203,7 +203,7 @@ feedbackSaved = true;
     req.file
       ? `
         <p style="color:#16a34a;font-weight:bold;">
-          📎 Screenshot attached to this email
+          Screenshot attached to this email
         </p>
       `
       : ""
@@ -227,7 +227,7 @@ feedbackSaved = true;
       const emailSent = await sendMail(
         "likithramnaik123@gmail.com",
 
-        `💡 VRinLoop Feedback - ${feedback.type}`,
+        `VRinLoop Feedback - ${feedback.type}`,
 
         html,
 

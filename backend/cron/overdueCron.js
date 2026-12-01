@@ -1,3 +1,5 @@
+const { getISTDateKey, getDueDateRange } = require("../utils/notificationDates");
+
 const User = require("../models/User");
 const Transaction = require("../models/Transaction");
 
@@ -5,10 +7,16 @@ const {
   sendOverdueEmail,
 } = require("../services/notificationService");
 
-const EmailLog =
-  require("../models/EmailLog");
 
-const runOverdueCron = async (testUserId = null) => {
+const {
+  reserveOrRetryEmail,
+  markEmailFailure,
+  markEmailSent,
+  markEmailUncertain,
+} = require("../utils/emailReservation");
+
+const runOverdueCron = async (testUserId = null, retryOnly = false) => {
+  const runDate = new Date();
   try {
 
     console.log(
@@ -29,14 +37,7 @@ if (process.env.NODE_ENV === "test") {
 
 const users = await User.find(filter);
 
-    const today = new Date();
-
-    today.setHours(
-      0,
-      0,
-      0,
-      0
-    );
+    const { start: today } = getDueDateRange(0, 1, runDate);
 
     for (const user of users) {
 
@@ -57,51 +58,60 @@ const users = await User.find(filter);
         `${user.name}: ${transactions.length} overdue`
       );
 
-      const todayKey =
-  new Date()
-    .toISOString()
-    .split("T")[0];
+      const todayKey = getISTDateKey(runDate);
 
-const existingLog =
-  await EmailLog.findOne({
-    user: user._id,
-    type: "overdue",
-    date: todayKey,
-  });
 
-if (existingLog) {
+if (transactions.length === 0) continue;
 
-  console.log(
-    `Skipping duplicate Overdue mail for ${user.email}`
+try {
+  const reservation = await reserveOrRetryEmail(
+    user._id,
+    "overdue",
+    todayKey,
+    null,
+    retryOnly
   );
 
-} else if (
-  transactions.length > 0
-) {
-
-    const emailSent = await sendOverdueEmail(
-    user,
-    transactions
-  );
-
-  if (emailSent !== true) {
-    console.error(
-      `Overdue email failed for ${user.email}`
-    );
-
+  if (!reservation) {
+    console.log("[overdue] Duplicate reservation skipped");
     continue;
   }
 
-  await EmailLog.create({
-    user: user._id,
-    type: "overdue",
-    date: todayKey,
-  });
+  let accepted = false;
 
-  console.log(
-    `Overdue email accepted by Brevo for ${user.email}`
-  );
+  try {
+    const emailSent = await sendOverdueEmail(user, transactions);
+
+    if (emailSent !== true) {
+      throw new Error("Email acceptance not confirmed");
+    }
+
+    accepted = true;
+    await markEmailSent(reservation);
+    console.log(
+        process.env.NODE_ENV === "test" &&
+        process.env.ENABLE_TEST_EMAIL !== "true"
+          ? "[overdue] Simulated email completed"
+          : "[overdue] Email accepted by Brevo"
+      );
+
+  } catch (error) {
+    if (accepted) {
+      await markEmailUncertain(reservation);
+      console.error("[overdue] Acceptance status uncertain");
+    } else {
+      const status = await markEmailFailure(
+        reservation, error
+      );
+
+      console.error("[overdue] Email outcome:", status);
+    }
+  }
+
+} catch (error) {
+  console.error("[overdue] Reservation processing failed");
 }
+
     }
 
     console.log(

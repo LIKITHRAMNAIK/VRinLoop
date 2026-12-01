@@ -3,6 +3,8 @@ const fs = require("fs/promises");
 const path = require("path");
 
 const sendMail = async (to, subject, html, file = null) => {
+  let requestStarted = false;
+
   try {
     // Controlled email delivery during isolated testing
 if (process.env.NODE_ENV === "test") {
@@ -89,6 +91,8 @@ if (process.env.NODE_ENV === "test") {
       ];
     }
 
+    requestStarted = true;
+
     const response = await fetch(
       "https://api.brevo.com/v3/smtp/email",
       {
@@ -106,15 +110,49 @@ if (process.env.NODE_ENV === "test") {
       }
     );
 
+    if (!response.ok) {
+      const error = new Error(
+        "Brevo API " + response.status
+      );
+
+      error.httpStatus = response.status;
+
+      if (response.status === 429) {
+        error.deliveryState = "retryable";
+
+        const retryAfter =
+          response.headers?.get("retry-after");
+
+        if (retryAfter && retryAfter.trim()) {
+          const seconds = Number(retryAfter);
+
+          if (Number.isFinite(seconds) && seconds >= 0) {
+            error.retryAfterMs = seconds * 1000;
+          } else {
+            const retryDate = Date.parse(retryAfter);
+
+            if (Number.isFinite(retryDate)) {
+              error.retryAfterMs = Math.max(
+                0,
+                retryDate - Date.now()
+              );
+            }
+          }
+        }
+      } else if (
+        [400, 401, 403, 404, 422].includes(response.status)
+      ) {
+        error.deliveryState = "failed";
+      } else {
+        error.deliveryState = "uncertain";
+      }
+
+      throw error;
+    }
+
     const result = await response.json();
 
-    if (!response.ok) {
-      throw new Error(
-        `Brevo API ${response.status}: ${
-          result.message || "Email request failed"
-        }`
-      );
-    }
+
 
     console.log(
       "Email accepted by Brevo:",
@@ -123,7 +161,17 @@ if (process.env.NODE_ENV === "test") {
 
     return true;
   } catch (error) {
-    console.error("Mail Error:", error.message);
+    if (!error.deliveryState) {
+      error.deliveryState = requestStarted
+        ? "uncertain"
+        : "failed";
+    }
+
+    console.error(
+      "Mail Error:",
+      error.deliveryState,
+      error.httpStatus || ""
+    );
 
     throw error;
   }

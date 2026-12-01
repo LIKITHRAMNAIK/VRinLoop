@@ -1,3 +1,5 @@
+const { getISTWeekKey, getISTWeekRange } = require("../utils/notificationDates");
+
 const User = require("../models/User");
 const Transaction = require("../models/Transaction");
 
@@ -5,11 +7,17 @@ const {
   sendWeeklyUpcomingEmail,
 } = require("../services/notificationService");
 
-const EmailLog =
-  require("../models/EmailLog");
+
+const {
+  reserveOrRetryEmail,
+  markEmailFailure,
+  markEmailSent,
+  markEmailUncertain,
+} = require("../utils/emailReservation");
 
 const runWeeklyUpcomingCron =
-  async (testUserId = null) => {
+  async (testUserId = null, retryOnly = false) => {
+  const runDate = new Date();
     try {
 
       console.log(
@@ -32,29 +40,7 @@ const users = await User.find(filter);
 
       for (const user of users) {
 
-        const startDate =
-          new Date();
-
-        startDate.setHours(
-          0,
-          0,
-          0,
-          0
-        );
-
-        const endDate =
-          new Date(startDate);
-
-        endDate.setDate(
-          endDate.getDate() + 7
-        );
-
-        endDate.setHours(
-          23,
-          59,
-          59,
-          999
-        );
+        const { start: startDate, end: endDate } = getISTWeekRange(runDate);
 
         const transactions =
           await Transaction.find({
@@ -62,7 +48,7 @@ const users = await User.find(filter);
 
             due_date: {
               $gte: startDate,
-              $lte: endDate,
+              $lt: endDate,
             },
 
             status: {
@@ -74,51 +60,73 @@ const users = await User.find(filter);
           `${user.name}: ${transactions.length} upcoming this week`
         );
 
-        const todayKey =
-  new Date()
-    .toISOString()
-    .split("T")[0];
+        const weekKey = getISTWeekKey(runDate);
 
-const existingLog =
-  await EmailLog.findOne({
-    user: user._id,
-    type: "weekly_upcoming",
-    date: todayKey,
-  });
+        const weekEnd = new Date(
+          weekKey + "T00:00:00.000Z"
+        );
 
-if (existingLog) {
+        weekEnd.setUTCDate(
+          weekEnd.getUTCDate() + 7
+        );
 
-  console.log(
-    `Skipping duplicate Weekly mail for ${user.email}`
+        const legacyRange = {
+          start: weekKey,
+          end: weekEnd.toISOString().slice(0, 10),
+        };
+
+
+if (transactions.length === 0) continue;
+
+try {
+  const reservation = await reserveOrRetryEmail(
+    user._id,
+    "weekly_upcoming",
+    weekKey,
+    legacyRange,
+    retryOnly
   );
 
-} else if (
-  transactions.length > 0
-) {
+  if (!reservation) {
+    console.log("[weekly_upcoming] Duplicate reservation skipped");
+    continue;
+  }
 
-  const emailSent = await sendWeeklyUpcomingEmail(
-  user,
-  transactions
-);
+  let accepted = false;
 
-if (emailSent !== true) {
-  console.error(
-    `Weekly Upcoming email failed for ${user.email}`
-  );
+  try {
+    const emailSent = await sendWeeklyUpcomingEmail(user, transactions);
 
-  continue;
+    if (emailSent !== true) {
+      throw new Error("Email acceptance not confirmed");
+    }
+
+    accepted = true;
+    await markEmailSent(reservation);
+    console.log(
+        process.env.NODE_ENV === "test" &&
+        process.env.ENABLE_TEST_EMAIL !== "true"
+          ? "[weekly_upcoming] Simulated email completed"
+          : "[weekly_upcoming] Email accepted by Brevo"
+      );
+
+  } catch (error) {
+    if (accepted) {
+      await markEmailUncertain(reservation);
+      console.error("[weekly_upcoming] Acceptance status uncertain");
+    } else {
+      const status = await markEmailFailure(
+        reservation, error
+      );
+
+      console.error("[weekly_upcoming] Email outcome:", status);
+    }
+  }
+
+} catch (error) {
+  console.error("[weekly_upcoming] Reservation processing failed");
 }
 
-  await EmailLog.create({
-    user: user._id,
-    type: "weekly_upcoming",
-    date: todayKey,
-  });
-
-  console.log(
-  `Weekly Upcoming email accepted by Brevo for ${user.email}`
-);
-}
       }
 
       console.log(

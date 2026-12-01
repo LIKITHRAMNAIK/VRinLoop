@@ -1,10 +1,11 @@
 const sendMail = require("../utils/sendMail");
+const { getISTOverdueDays } = require("../utils/notificationDates");
 const { getLoanFinancials } = require("../utils/loanFinancials");
 const escapeText = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch]);
 const assertOwner = (user, tx) => {
   if (!user?._id || !user.email || !tx?.user || String(user._id) !== String(tx.user)) throw new Error("Notification ownership mismatch");
 };
-const money = value => "&#8377;" + Number(value).toLocaleString("en-IN", {maximumFractionDigits: 2});
+const money = value => "Rs. " + Number(value).toLocaleString("en-IN", {maximumFractionDigits: 2});
 const line = (label, value) => `<p>${label}: ${value}</p>`;
 
 const formatDate = (date) => {
@@ -13,6 +14,7 @@ const formatDate = (date) => {
       day: "2-digit",
       month: "short",
       year: "numeric",
+      timeZone: "Asia/Kolkata",
     })
     .replace(/ /g, "-");
 };
@@ -20,7 +22,7 @@ const getDirection = (tx) => {
   return tx.type === "incoming" ? "IN" : "OUT";
 };
 
-const sendNotificationEmail = async ({ email, subject, title, content }) => {
+const sendNotificationEmail = async ({ email, subject, title, content, propagateErrors = false }) => {
   try {
     const html = `
       <div style="font-family: Arial, sans-serif; padding:20px;">
@@ -48,18 +50,21 @@ const sendNotificationEmail = async ({ email, subject, title, content }) => {
 
     return emailSent === true;
   } catch (error) {
+    if (propagateErrors) {
+      throw error;
+    }
+
     console.error("Notification Error:", error.message);
 
     return false;
   }
 };
 const buildPaymentContent = async (transactions) => {
-  let content = "";
+    let content = "";
+  const now = new Date();
 
   transactions.forEach((tx) => {
-    const overdueDays = Math.floor(
-      (new Date() - new Date(tx.due_date)) / (1000 * 60 * 60 * 24),
-    );
+    const overdueDays = getISTOverdueDays(tx.due_date, now);
 
     const overdueBadge =
       overdueDays > 0
@@ -71,7 +76,7 @@ const buildPaymentContent = async (transactions) => {
           margin-left:10px;
         "
       >
-        ðŸ”´ Overdue By
+        Overdue By
         ${overdueDays}
         Day${overdueDays > 1 ? "s" : ""}
       </span>
@@ -87,7 +92,7 @@ const buildPaymentContent = async (transactions) => {
 
       content += `
         <div style="margin-bottom:20px;">
-          <h3>ðŸ’° Normal Payment</h3>
+          <h3>Normal Payment</h3>
 
           <p>
   <b
@@ -105,17 +110,17 @@ const buildPaymentContent = async (transactions) => {
 
           <p>
 Principal:
-â‚¹${Number(tx.principal_amount || 0).toLocaleString("en-IN")}
+Rs. ${Number(tx.principal_amount || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
 Paid:
-â‚¹${Number(tx.paid_amount || 0).toLocaleString("en-IN")}
+Rs. ${Number(tx.paid_amount || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
 Remaining:
-â‚¹${Number(remaining || 0).toLocaleString("en-IN")}
+Rs. ${Number(remaining || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
@@ -156,7 +161,7 @@ ${formatDate(tx.due_date)}
       content += `
     <div style="margin-bottom:20px;">
 
-      <h3>ðŸ”„ Rotation Payment</h3>
+      <h3>Rotation Payment</h3>
 
       <p>
   <b
@@ -173,12 +178,12 @@ ${formatDate(tx.due_date)}
 
       <p>
         Principal:
-        â‚¹${Number(tx.principal_amount).toLocaleString("en-IN")}
+        Rs. ${Number(tx.principal_amount).toLocaleString("en-IN")}
       </p>
 
       <p>
         Base Interest:
-        â‚¹${Number(tx.base_interest).toLocaleString("en-IN")}
+        Rs. ${Number(tx.base_interest).toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -188,17 +193,17 @@ ${formatDate(tx.due_date)}
 
       <p>
         Added Interest:
-        â‚¹${addedInterest.toLocaleString("en-IN")}
+        Rs. ${addedInterest.toLocaleString("en-IN")}
       </p>
 
       <p>
         Total Interest:
-        â‚¹${totalInterest.toLocaleString("en-IN")}
+        Rs. ${totalInterest.toLocaleString("en-IN")}
       </p>
 
       <p>
         Final Total:
-        â‚¹${finalTotal.toLocaleString("en-IN")}
+        Rs. ${finalTotal.toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -219,7 +224,7 @@ ${formatDate(latestDueDate)}
       if (f.isClosed) return;
       content += `
     <div style="margin-bottom:20px;">
-      <h3>ðŸ¦ Loan EMI</h3>
+      <h3>Loan EMI</h3>
 
       <p>
   <b
@@ -236,7 +241,7 @@ ${formatDate(latestDueDate)}
 
       <p>
 EMI Amount:
-â‚¹${Number(tx.emi_amount || 0).toLocaleString("en-IN")}
+Rs. ${Number(tx.emi_amount || 0).toLocaleString("en-IN")}
 </p>
 
 <p>
@@ -266,9 +271,10 @@ const sendDueTomorrowEmail = async (user, transactions) => {
   const content = await buildPaymentContent(transactions);
 
   return sendNotificationEmail({
+    propagateErrors: true,
     email: user.email,
 
-    subject: "ðŸ“… Payments Due Tomorrow",
+    subject: "Payments Due Tomorrow",
 
     title: "Due Tomorrow Reminder",
 
@@ -280,9 +286,10 @@ const sendDueTodayEmail = async (user, transactions) => {
   const content = await buildPaymentContent(transactions);
 
   return sendNotificationEmail({
+    propagateErrors: true,
     email: user.email,
 
-    subject: "ðŸš¨ Payments Due Today",
+    subject: "Payments Due Today",
 
     title: "Payments Due Today",
 
@@ -302,7 +309,7 @@ const sendOverdueEmail = async (user, transactions) => {
       "
     >
       <b>
-        âš  Action Required
+        Action Required
       </b>
 
       <br/><br/>
@@ -314,9 +321,10 @@ const sendOverdueEmail = async (user, transactions) => {
   const content = warning + (await buildPaymentContent(transactions));
 
   return sendNotificationEmail({
+    propagateErrors: true,
     email: user.email,
 
-    subject: "ðŸ”´ Overdue Payments Reminder",
+    subject: "Overdue Payments Reminder",
 
     title: "Overdue Payments",
 
@@ -328,11 +336,12 @@ const sendWeeklyUpcomingEmail = async (user, transactions) => {
   const content = await buildPaymentContent(transactions);
 
   return sendNotificationEmail({
+    propagateErrors: true,
     email: user.email,
 
-    subject: "ðŸ“… Upcoming Payments This Week",
+    subject: "Upcoming Payments This Week",
 
-    title: "Upcoming Payments (Next 7 Days)",
+    title: "Upcoming Payments (Monday-Sunday)",
 
     content,
   });
@@ -348,7 +357,7 @@ const sendInstallmentPaymentEmail = async (user, tx, installmentAmount) => {
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "ðŸ’° Installment Payment Recorded",
+    subject: "Installment Payment Recorded",
 
     title: "Installment Payment Recorded",
 
@@ -367,17 +376,17 @@ const sendInstallmentPaymentEmail = async (user, tx, installmentAmount) => {
 
         <p>
           Amount Paid:
-          â‚¹${Number(installmentAmount).toLocaleString("en-IN")}
+          Rs. ${Number(installmentAmount).toLocaleString("en-IN")}
         </p>
 
         <p>
           Total Paid:
-          â‚¹${Number(tx.paid_amount).toLocaleString("en-IN")}
+          Rs. ${Number(tx.paid_amount).toLocaleString("en-IN")}
         </p>
 
         <p>
           Remaining:
-          â‚¹${remaining.toLocaleString("en-IN")}
+          Rs. ${remaining.toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -405,7 +414,7 @@ const sendNormalCompletedEmail = async (
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "âœ… Normal Payment Completed",
+    subject: "Normal Payment Completed",
 
     title: "Normal Payment Completed",
 
@@ -419,7 +428,7 @@ const sendNormalCompletedEmail = async (
 
       <p>
         Principal Amount:
-        â‚¹${Number(tx.principal_amount).toLocaleString("en-IN")}
+        Rs. ${Number(tx.principal_amount).toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -429,17 +438,17 @@ const sendNormalCompletedEmail = async (
 
       <p>
         Final Payment:
-        â‚¹${Number(finalPaymentAmount).toLocaleString("en-IN")}
+        Rs. ${Number(finalPaymentAmount).toLocaleString("en-IN")}
       </p>
 
       <p>
         Total Paid:
-        â‚¹${Number(tx.paid_amount).toLocaleString("en-IN")}
+        Rs. ${Number(tx.paid_amount).toLocaleString("en-IN")}
       </p>
 
       <p>
         Remaining:
-        â‚¹${remaining.toLocaleString("en-IN")}
+        Rs. ${remaining.toLocaleString("en-IN")}
       </p>
 
       <p>
@@ -470,7 +479,7 @@ const sendRotationCompletedEmail = async (
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "âœ… Rotation Payment Completed",
+    subject: "Rotation Payment Completed",
 
     title: "Rotation Payment Completed",
 
@@ -482,12 +491,12 @@ const sendRotationCompletedEmail = async (
 
         <p>
           Principal:
-          â‚¹${Number(tx.principal_amount).toLocaleString("en-IN")}
+          Rs. ${Number(tx.principal_amount).toLocaleString("en-IN")}
         </p>
 
         <p>
           Base Interest:
-          â‚¹${Number(tx.base_interest).toLocaleString("en-IN")}
+          Rs. ${Number(tx.base_interest).toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -497,17 +506,17 @@ const sendRotationCompletedEmail = async (
 
         <p>
           Added Interest:
-          â‚¹${addedInterest.toLocaleString("en-IN")}
+          Rs. ${addedInterest.toLocaleString("en-IN")}
         </p>
 
         <p>
           Total Interest:
-          â‚¹${totalInterest.toLocaleString("en-IN")}
+          Rs. ${totalInterest.toLocaleString("en-IN")}
         </p>
 
         <p>
           Final Total:
-          â‚¹${finalTotal.toLocaleString("en-IN")}
+          Rs. ${finalTotal.toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -528,7 +537,7 @@ const sendRotationExtendedEmail = async (
   return sendNotificationEmail({
     email: user.email,
 
-    subject: "ðŸ”„ Rotation Payment Extended",
+    subject: "Rotation Payment Extended",
 
     title: "Rotation Payment Extended",
 
@@ -550,7 +559,7 @@ const sendRotationExtendedEmail = async (
 
         <p>
           Additional Interest:
-          â‚¹${Number(extension.extra_interest).toLocaleString("en-IN")}
+          Rs. ${Number(extension.extra_interest).toLocaleString("en-IN")}
         </p>
 
         <p>
@@ -560,12 +569,12 @@ const sendRotationExtendedEmail = async (
 
         <p>
           Updated Total Interest:
-          â‚¹${totalInterest.toLocaleString("en-IN")}
+          Rs. ${totalInterest.toLocaleString("en-IN")}
         </p>
 
         <p>
           Updated Total Amount:
-          â‚¹${finalTotal.toLocaleString("en-IN")}
+          Rs. ${finalTotal.toLocaleString("en-IN")}
         </p>
       `,
   });

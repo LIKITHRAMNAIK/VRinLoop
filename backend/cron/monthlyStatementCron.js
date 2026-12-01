@@ -1,3 +1,5 @@
+const { getISTMonthKey } = require("../utils/notificationDates");
+
 const fs = require("fs/promises");
 
 const User = require("../models/User");
@@ -6,9 +8,17 @@ const Transaction = require("../models/Transaction");
 const { generateMonthlyStatement } = require("../services/pdfService");
 const sendMail = require("../utils/sendMail");
 
-const EmailLog = require("../models/EmailLog");
 
-const runMonthlyStatementCron = async (testUserId = null) => {
+const {
+  reserveOrRetryEmail,
+  canAttemptEmail,
+  markEmailFailure,
+  markEmailSent,
+  markEmailUncertain,
+} = require("../utils/emailReservation");
+
+const runMonthlyStatementCron = async (testUserId = null, retryOnly = false) => {
+  const runDate = new Date();
   try {
     console.log("Running Monthly Statement Cron...");
 
@@ -28,23 +38,37 @@ const runMonthlyStatementCron = async (testUserId = null) => {
 
     for (const user of users) {
       let pdfPath = null;
+      let reservation = null;
+      let accepted = false;
 
       try {
-        const todayKey = new Date()
-          .toISOString()
-          .split("T")[0];
+        const monthKey = getISTMonthKey(runDate);
 
-        const existingLog = await EmailLog.findOne({
-          user: user._id,
-          type: "monthly_statement",
-          date: todayKey,
-        });
+        const nextMonth = new Date(
+          monthKey + "-01T00:00:00.000Z"
+        );
 
-        if (existingLog) {
-          console.log(
-            `Skipping Monthly Statement for ${user.email}`
-          );
+        nextMonth.setUTCMonth(
+          nextMonth.getUTCMonth() + 1
+        );
 
+        const legacyRange = {
+          start: monthKey + "-01",
+          end: nextMonth.toISOString().slice(0, 10),
+        };
+
+
+
+        const eligible = await canAttemptEmail(
+          user._id,
+          "monthly_statement",
+          monthKey,
+          legacyRange,
+          retryOnly
+        );
+
+        if (!eligible) {
+          console.log("[monthly_statement] Not eligible");
           continue;
         }
 
@@ -63,9 +87,22 @@ const runMonthlyStatementCron = async (testUserId = null) => {
 
         console.log("PDF Generated:", pdfPath);
 
+        reservation = await reserveOrRetryEmail(
+          user._id,
+          "monthly_statement",
+          monthKey,
+          legacyRange,
+          retryOnly
+        );
+
+        if (!reservation) {
+          console.log("[monthly_statement] Duplicate skipped");
+          continue;
+        }
+
         const emailSent = await sendMail(
           user.email,
-          "ðŸ“„ Monthly Financial Statement",
+          "VRinLoop - Monthly Financial Statement",
           `
           <p>Hello ${String(user.name ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[ch])},</p>
 
@@ -97,17 +134,36 @@ const runMonthlyStatementCron = async (testUserId = null) => {
           );
         }
 
-        await EmailLog.create({
-          user: user._id,
-          type: "monthly_statement",
-          date: todayKey,
-        });
+        accepted = true;
+        await markEmailSent(reservation);
 
         console.log(
-          `Monthly Statement accepted by Brevo for ${user.email}`
+          process.env.NODE_ENV === "test" &&
+          process.env.ENABLE_TEST_EMAIL !== "true"
+            ? "[monthly_statement] Simulated email completed"
+            : "[monthly_statement] Email accepted by Brevo"
         );
 
       } catch (error) {
+        if (reservation) {
+          try {
+            if (accepted) {
+              await markEmailUncertain(reservation);
+            } else {
+              const status = await markEmailFailure(
+                reservation, error
+              );
+
+              console.error(
+                "[monthly_statement] Email outcome:",
+                status
+              );
+            }
+          } catch {
+            console.error("Reservation status update failed");
+          }
+        }
+
         console.error(
           `Monthly Statement failed for ${user.email}:`,
           error.message

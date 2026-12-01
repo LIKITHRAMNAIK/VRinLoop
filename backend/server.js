@@ -67,6 +67,7 @@ const { runDueTodayCron } = require("./cron/dueTodayCron");
 const { runOverdueCron } = require("./cron/overdueCron");
 const { runWeeklyUpcomingCron } = require("./cron/weeklyUpcomingCron");
 const { runMonthlyStatementCron } = require("./cron/monthlyStatementCron");
+const { runEmailRetryCron } = require("./cron/emailRetryCron");
 // Trust the nearest reverse proxy in production
 if (process.env.NODE_ENV === "production") {
   app.set("trust proxy", 1);
@@ -144,6 +145,51 @@ app.get("/", (req, res) => {
 
 
 const PORT = process.env.PORT || 5000;
+// Verify the required email reservation index
+const verifyEmailReservationIndex = async () => {
+  try {
+    const indexes = await mongoose.connection.db
+      .collection("emaillogs")
+      .indexes();
+
+    const requiredIndex = indexes.find(
+      (index) => index.name === "unique_user_email_type_date"
+    );
+
+    const expectedKeys = [
+      ["user", 1],
+      ["type", 1],
+      ["date", 1],
+    ];
+
+    const valid =
+      requiredIndex &&
+      requiredIndex.unique === true &&
+      JSON.stringify(Object.entries(requiredIndex.key)) ===
+        JSON.stringify(expectedKeys) &&
+      !requiredIndex.sparse &&
+      !requiredIndex.partialFilterExpression &&
+      requiredIndex.expireAfterSeconds === undefined &&
+      (!requiredIndex.collation ||
+        requiredIndex.collation.locale === "simple");
+
+    if (!valid) {
+      console.error(
+        "Required email reservation index is missing or invalid."
+      );
+      return false;
+    }
+
+    console.log("Email reservation unique index verified.");
+    return true;
+  } catch (error) {
+    console.error(
+      "Email reservation index verification failed:",
+      error.name
+    );
+    return false;
+  }
+};
 
 // Start server only after database connection
 const startServer = async () => {
@@ -161,23 +207,75 @@ if (isTestMode) {
   console.log("Connected to isolated database: vrinloop_test");
 }
 
-    // Schedule notification cron jobs outside test mode
-if (!isTestMode && process.env.ENABLE_CRON !== "false") {
-  cron.schedule("0 8 * * *", runDueTodayCron);
+    // Verify notification safety before scheduling cron jobs
+const cronEnabled =
+  !isTestMode && process.env.ENABLE_CRON !== "false";
 
-  cron.schedule("5 8 * * *", runDueTomorrowCron);
+const emailIndexVerified =
+  cronEnabled && (await verifyEmailReservationIndex());
 
-  cron.schedule("0 9 * * *", runOverdueCron);
+if (cronEnabled && !emailIndexVerified) {
+  console.error(
+    "Notification scheduling blocked for safety. API remains available."
+  );
+}
 
-  cron.schedule("0 8 * * 1", runWeeklyUpcomingCron);
+// Schedule notification cron jobs only when protected
+if (cronEnabled && emailIndexVerified) {
+  const cronOptions = {
+  timezone: "Asia/Kolkata",
+  noOverlap: true,
+};
 
-  cron.schedule("0 9 3 * *", runMonthlyStatementCron);
+cron.schedule(
+  "0 8 * * *",
+  () => runDueTodayCron(),
+  cronOptions
+);
+
+cron.schedule(
+  "5 8 * * *",
+  () => runDueTomorrowCron(),
+  cronOptions
+);
+
+cron.schedule(
+  "0 9 * * *",
+  () => runOverdueCron(),
+  cronOptions
+);
+
+cron.schedule(
+  "0 8 * * 1",
+  () => runWeeklyUpcomingCron(),
+  cronOptions
+);
+
+cron.schedule(
+  "0 9 3 * *",
+  () => runMonthlyStatementCron(),
+  cronOptions
+);
+cron.schedule(
+  "*/5 * * * *",
+  async () => {
+    try {
+      await runEmailRetryCron();
+    } catch (error) {
+      console.error("[email_retry] Scheduler failed:", error.name);
+    }
+  },
+  cronOptions
+);
+
+console.log("Notification timezone: Asia/Kolkata (IST)");
 
   console.log("Due Today Cron Scheduled");
   console.log("Due Tomorrow Cron Scheduled");
   console.log("Overdue Cron Scheduled");
   console.log("Weekly Upcoming Cron Scheduled");
   console.log("Monthly Statement Cron Scheduled");
+  console.log("Email Retry Cron Scheduled (Every 5 Minutes)");
 } else {
   console.log("Scheduled notification cron jobs disabled.");
 }
